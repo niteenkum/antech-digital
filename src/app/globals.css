@@ -1,26 +1,156 @@
 @import "tailwindcss";
 
+/* Apple-style monochrome palette with a single accent (Apple Blue) */
 :root {
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #1d1d1f;
+  --card: #f5f5f7;
+  --card-foreground: #1d1d1f;
+  --muted: #f5f5f7;
+  --muted-foreground: #6e6e73;
+  --border: #e8e8ed;
+  --primary: #0071e3;
+  --secondary: #1d1d1f;
+  --accent: #0071e3;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-secondary: var(--secondary);
+  --color-accent: var(--accent);
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-mono: "SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  scroll-behavior: smooth;
+  color-scheme: light;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  letter-spacing: -0.01em;
+}
+
+/* Frosted glass capsule (Apple nav style) */
+.frosted-pill {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04);
+}
+
+/* Very subtle neutral dot grid */
+.bg-dot-matrix {
+  background-image: radial-gradient(rgba(0, 0, 0, 0.06) 1px, transparent 1px);
+  background-size: 26px 26px;
+}
+
+/* Light gray tile surface */
+.porcelain-card {
+  background: #f5f5f7;
+  border: 1px solid transparent;
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.porcelain-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 20px 44px -18px rgba(0, 0, 0, 0.14);
+}
+
+/* White inner widget card */
+.white-widget {
+  background: #ffffff;
+  border: 1px solid #e8e8ed;
+  box-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.08);
+}
+
+/* Primary button: solid Apple Blue (class name kept for compatibility) */
+.btn-iris {
+  background: #0071e3;
+  box-shadow: none;
+  transition: background-color 0.2s ease, transform 0.2s ease;
+}
+
+.btn-iris:hover {
+  background: #0077ed;
+}
+
+/* Button subtle light sheen */
+@keyframes btn-sheen {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(260%) skewX(-18deg);
+  }
+}
+
+.btn-shine {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-shine::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 42%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.25), transparent);
+  transform: translateX(-120%) skewX(-18deg);
+}
+
+.btn-shine:hover::after {
+  animation: btn-sheen 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Flowing SVG energy dash animation */
+@keyframes pulse-dash {
+  to {
+    stroke-dashoffset: -48;
+  }
+}
+
+.animate-energy-flow {
+  stroke-dasharray: 6 6;
+  animation: pulse-dash 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-energy-flow {
+    animation: none;
+  }
+}
+
+/* Neutral scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #ffffff;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d2d2d7;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #86868b;
 }

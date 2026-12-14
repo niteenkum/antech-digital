@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence, useScroll, useSpring } from "framer-motion";
 import { Menu, X, ArrowUpRight } from "lucide-react";
 import { PROJECTS } from "@/data/antech";
+import { Logo } from "./Logo";
 
 const NAV_LINKS = [
   { id: "work", label: "Work", href: "#work", badge: String(PROJECTS.length) },
@@ -21,21 +22,7 @@ const SECTION_IDS: [string, string][] = [
   ["work", "work"],
 ];
 
-export function Logo({ dark = false }: { dark?: boolean }) {
-  return (
-    <span className="inline-flex items-center gap-2.5">
-      <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-brand shadow-[0_0_24px_-4px_rgba(var(--brand-rgb),0.8)]">
-        <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4" aria-hidden="true">
-          <path d="M12 3L20 12L12 21L4 12L12 3Z" fill="#14110f" />
-          <circle cx="12" cy="12" r="2.6" style={{fill:"var(--lime)"}} />
-        </svg>
-      </span>
-      <span className={`text-[17px] font-semibold tracking-tight ${dark ? "text-white" : "text-foreground"}`}>
-        Antech<span className="text-brand">.</span>
-      </span>
-    </span>
-  );
-}
+export { Logo };
 
 export function Navbar() {
   const [activeId, setActiveId] = useState("");

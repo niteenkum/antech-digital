@@ -9,7 +9,7 @@ export function Footer() {
       <div className="mx-auto max-w-6xl px-4 pt-20 sm:px-6">
         <div className="grid gap-12 pb-16 sm:grid-cols-2 lg:grid-cols-12">
           <div className="space-y-5 lg:col-span-4">
-            <Logo dark />
+            <Logo dark tagline />
             <p className="max-w-xs text-sm leading-relaxed text-white/50">A remote engineering studio building web apps, mobile apps, AI automations and WordPress sites.</p>
             <a href={`mailto:${COMPANY.email}`} className="text-sm font-medium text-lime hover:underline">{COMPANY.email}</a>
           </div>

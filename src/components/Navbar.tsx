@@ -3,46 +3,60 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence, useScroll, useSpring } from "framer-motion";
 import { Menu, X, ArrowUpRight } from "lucide-react";
+import { PROJECTS } from "@/data/antech";
 
 const NAV_LINKS = [
-  { id: "home", label: "Home", href: "#top" },
-  { id: "work", label: "Projects (8)", href: "#work" },
+  { id: "work", label: "Work", href: "#work", badge: String(PROJECTS.length) },
   { id: "services", label: "Services", href: "#services" },
-  { id: "hubs", label: "Remote Hubs", href: "#remote-hubs" },
+  { id: "process", label: "Process", href: "#process" },
+  { id: "hubs", label: "Hubs", href: "#remote-hubs" },
   { id: "faq", label: "FAQ", href: "#faq" },
 ];
 
+const SECTION_IDS: [string, string][] = [
+  ["faq", "faq"],
+  ["hubs", "remote-hubs"],
+  ["process", "process"],
+  ["services", "services"],
+  ["work", "work"],
+];
+
+export function Logo({ dark = false }: { dark?: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-2.5">
+      <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-brand shadow-[0_0_24px_-4px_rgba(var(--brand-rgb),0.8)]">
+        <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4" aria-hidden="true">
+          <path d="M12 3L20 12L12 21L4 12L12 3Z" fill="#14110f" />
+          <circle cx="12" cy="12" r="2.6" style={{fill:"var(--lime)"}} />
+        </svg>
+      </span>
+      <span className={`text-[17px] font-semibold tracking-tight ${dark ? "text-white" : "text-foreground"}`}>
+        Antech<span className="text-brand">.</span>
+      </span>
+    </span>
+  );
+}
+
 export function Navbar() {
-  const [activeId, setActiveId] = useState("home");
+  const [activeId, setActiveId] = useState("");
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const { scrollYProgress } = useScroll();
-  const scaleX = useSpring(scrollYProgress, {
-    stiffness: 200,
-    damping: 30,
-    restDelta: 0.001,
-  });
+  const scaleX = useSpring(scrollYProgress, { stiffness: 200, damping: 30, restDelta: 0.001 });
 
   useEffect(() => {
     const onScroll = () => {
       setScrolled(window.scrollY > 24);
-      const sections: { id: string; el: HTMLElement | null }[] = [
-        { id: "faq", el: document.getElementById("faq") },
-        { id: "hubs", el: document.getElementById("remote-hubs") },
-        { id: "services", el: document.getElementById("services") },
-        { id: "work", el: document.getElementById("work") },
-        { id: "home", el: document.getElementById("top") },
-      ];
-      for (const s of sections) {
-        if (s.el) {
-          const rect = s.el.getBoundingClientRect();
-          if (rect.top <= 180) {
-            setActiveId(s.id);
-            break;
-          }
+      let current = "";
+      for (const [id, domId] of SECTION_IDS) {
+        const el = document.getElementById(domId);
+        if (el && el.getBoundingClientRect().top <= 180) {
+          current = id;
+          break;
         }
       }
+      setActiveId(current);
     };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -51,162 +65,70 @@ export function Navbar() {
 
   return (
     <>
-      {/* Vivid Aurora Scroll Progress Indicator */}
-      <motion.div
-        aria-hidden="true"
-        style={{ scaleX }}
-        className="fixed top-0 inset-x-0 h-[3px] bg-[#0071e3] origin-left z-[60]"
-      />
+      <motion.div aria-hidden="true" style={{ scaleX }} className="fixed inset-x-0 top-0 z-[60] h-[3px] origin-left bg-gradient-to-r from-brand via-accent to-lime" />
 
-      <header
-        className={`fixed top-0 inset-x-0 z-50 px-4 sm:px-6 transition-all duration-300 ${
-          scrolled
-            ? "py-2.5 bg-[#ffffff]/88 backdrop-blur-xl border-b border-[#e8e8ed]/80 shadow-[0_4px_24px_rgba(0,0,0,0.04)]"
-            : "pt-4 bg-transparent pointer-events-none"
-        }`}
-      >
+      <header className="fixed inset-x-0 top-0 z-50 px-3 pt-3 sm:px-6 sm:pt-4">
         <motion.div
-          initial={{ y: -18, opacity: 0 }}
+          initial={{ y: -24, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
-          transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-          className="mx-auto max-w-6xl flex items-center justify-between gap-4 pointer-events-auto"
+          transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+          className={`mx-auto flex items-center justify-between gap-4 rounded-full py-2 pl-3 pr-2 transition-all duration-500 ${
+            scrolled ? "max-w-4xl border border-ink/10 bg-white/80 shadow-[0_20px_50px_-20px_rgba(var(--ink-rgb),0.35)] backdrop-blur-xl" : "max-w-6xl border border-transparent"
+          }`}
         >
-          {/* Left Brand Mark */}
-          <a
-            href="#top"
-            onClick={() => setActiveId("home")}
-            className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3] ${
-              scrolled
-                ? "bg-transparent"
-                : "bg-white/75 backdrop-blur-md border border-white shadow-2xs"
-            }`}
-          >
-            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#1d1d1f] text-white">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                className="h-3.5 w-3.5"
-                aria-hidden="true"
-              >
-                <path
-                  d="M12 3L20 12L12 21L4 12L12 3Z"
-                  fill="currentColor"
-                  opacity="0.95"
-                />
-                <circle cx="12" cy="12" r="3" fill="#ffffff" />
-              </svg>
-            </span>
-            <span className="text-[15px] font-bold tracking-tight text-[#1d1d1f]">
-              Antech<span className="text-[#0071e3]">.</span>
-            </span>
+          <a href="#top" aria-label="Antech Digital home" className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+            <Logo />
           </a>
 
-          {/* Center Frosted Capsule Nav */}
-          <nav
-            aria-label="Primary"
-            className={`hidden md:flex items-center gap-1 rounded-full p-1 ${
-              scrolled
-                ? "bg-[#f5f5f7]/85 border border-[#e8e8ed]"
-                : "frosted-pill"
-            }`}
-          >
+          <nav aria-label="Primary" className="hidden items-center gap-0.5 md:flex">
             {NAV_LINKS.map((item) => {
               const isActive = activeId === item.id;
               return (
-                <a
-                  key={item.id}
-                  href={item.href}
-                  onClick={() => setActiveId(item.id)}
-                  className={`relative px-4 py-1.5 text-[13px] font-medium rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3] ${
-                    isActive
-                      ? "text-[#1d1d1f] font-semibold"
-                      : "text-[#6e6e73] hover:text-[#1d1d1f]"
-                  }`}
-                >
-                  {isActive && (
-                    <motion.span
-                      layoutId="relinkNavActive"
-                      transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                      className="absolute inset-0 rounded-full bg-white shadow-[0_2px_10px_rgba(0,0,0,0.08)]"
-                    />
-                  )}
-                  <span className="relative z-10">{item.label}</span>
+                <a key={item.id} href={item.href} className={`relative rounded-full px-3.5 py-1.5 text-[13.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${isActive ? "text-white" : "text-muted hover:text-foreground"}`}>
+                  {isActive && <motion.span layoutId="navActive" transition={{ type: "spring", stiffness: 420, damping: 34 }} className="absolute inset-0 rounded-full bg-ink" />}
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    {item.label}
+                    {item.badge && <span className={`rounded-full px-1.5 text-[10px] ${isActive ? "bg-lime text-ink" : "bg-ink/10 text-muted"}`}>{item.badge}</span>}
+                  </span>
                 </a>
               );
             })}
           </nav>
 
-          {/* Right Controls */}
-          <div className="flex items-center gap-2.5">
-            <div
-              className={`hidden lg:inline-flex items-center gap-1.5 rounded-full p-1 pr-3 ${
-                scrolled
-                  ? "bg-[#f5f5f7] border border-[#e8e8ed]"
-                  : "frosted-pill"
-              }`}
-            >
-              <span className="rounded-full bg-[#1d1d1f] px-2.5 py-1 text-[11px] font-semibold text-white">
-                IN
-              </span>
-              <span className="text-[11px] font-semibold text-[#424245] flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Remote
-              </span>
-            </div>
-
-            <a
-              href="#contact"
-              className="btn-iris btn-shine hidden sm:inline-flex items-center gap-1 rounded-full px-5 py-2 text-[13px] font-semibold text-white transition-all hover:-translate-y-0.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]"
-            >
-              Get a Quote
-              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+          <div className="flex items-center gap-2">
+            <a href="#contact" className="btn-shine group hidden items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-[13.5px] font-semibold text-white transition-transform hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 sm:inline-flex">
+              Start a project
+              <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden="true" />
             </a>
-
-            <button
-              type="button"
-              onClick={() => setMobileOpen((prev) => !prev)}
-              aria-label={mobileOpen ? "Close menu" : "Open menu"}
-              aria-expanded={mobileOpen}
-              className="md:hidden inline-flex items-center justify-center rounded-full frosted-pill p-2.5 text-[#1d1d1f] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]"
-            >
-              {mobileOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            <button type="button" onClick={() => setMobileOpen((v) => !v)} aria-label={mobileOpen ? "Close menu" : "Open menu"} aria-expanded={mobileOpen} className="inline-flex items-center justify-center rounded-full border border-ink/10 bg-white/80 p-2.5 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand md:hidden">
+              {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
           </div>
         </motion.div>
 
-        {/* Mobile Dropdown */}
         <AnimatePresence>
           {mobileOpen && (
-            <motion.div
-              initial={{ opacity: 0, y: -10, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -10, scale: 0.98 }}
-              transition={{ duration: 0.2 }}
-              className="md:hidden mx-auto max-w-6xl mt-2 rounded-3xl frosted-pill p-4 pointer-events-auto shadow-xl"
+            <motion.nav
+              aria-label="Mobile"
+              initial={{ opacity: 0, y: -12, filter: "blur(8px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -12, filter: "blur(8px)" }}
+              transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+              className="mx-auto mt-2 max-w-6xl rounded-3xl border border-ink/10 bg-white/95 p-3 shadow-xl backdrop-blur-xl md:hidden"
             >
-              <div className="flex flex-col gap-1">
-                {NAV_LINKS.map((item) => (
-                  <a
-                    key={item.id}
-                    href={item.href}
-                    onClick={() => {
-                      setActiveId(item.id);
-                      setMobileOpen(false);
-                    }}
-                    className="rounded-2xl px-4 py-2.5 text-sm font-medium text-[#424245] hover:bg-white hover:text-[#1d1d1f] transition-colors cursor-pointer"
-                  >
+              <div className="flex flex-col">
+                {NAV_LINKS.map((item, i) => (
+                  <motion.a key={item.id} href={item.href} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.04 * i }} onClick={() => setMobileOpen(false)} className="flex items-center justify-between rounded-2xl px-4 py-3 text-lg font-medium text-foreground hover:bg-subtle">
                     {item.label}
-                  </a>
+                    <ArrowUpRight className="h-4 w-4 text-faint" aria-hidden="true" />
+                  </motion.a>
                 ))}
-                <a
-                  href="#contact"
-                  onClick={() => setMobileOpen(false)}
-                  className="btn-iris mt-2 inline-flex items-center justify-center rounded-full px-5 py-2.5 text-sm font-semibold text-white cursor-pointer"
-                >
-                  Send Direct Enquiry
+                <a href="#contact" onClick={() => setMobileOpen(false)} className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-full bg-brand px-5 py-3 text-sm font-semibold text-white">
+                  Start a project
+                  <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
                 </a>
               </div>
-            </motion.div>
+            </motion.nav>
           )}
         </AnimatePresence>
       </header>

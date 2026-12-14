@@ -1,221 +1,159 @@
 "use client";
 
-import { useRef } from "react";
-import { motion, useScroll, useTransform, useSpring } from "framer-motion";
-import { Sparkles, ArrowUpRight } from "lucide-react";
+import { useEffect, useState, type MouseEvent } from "react";
+import { AnimatePresence, motion, useMotionTemplate, useMotionValue } from "framer-motion";
+import { ArrowUpRight, Check, Play } from "lucide-react";
+import { Magnetic } from "./ui";
+import { PROJECTS } from "@/data/antech";
+
+const ROTATING = ["web apps", "mobile apps", "AI agents", "SaaS products", "online stores"];
+const EASE = [0.22, 1, 0.36, 1] as const;
+
+function BlurWords({ text, delay = 0 }: { text: string; delay?: number }) {
+  return (
+    <>
+      {text.split(" ").map((w, i) => (
+        <motion.span
+          key={`${w}-${i}`}
+          initial={{ opacity: 0, y: 32, filter: "blur(12px)" }}
+          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+          transition={{ duration: 0.85, delay: delay + i * 0.07, ease: EASE }}
+          className="mr-[0.22em] inline-block last:mr-0"
+        >
+          {w}
+        </motion.span>
+      ))}
+    </>
+  );
+}
+
+function RotatingWord() {
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setI((v) => (v + 1) % ROTATING.length), 2400);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <span className="relative inline-grid h-[1.14em] overflow-hidden align-bottom">
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.span
+          key={ROTATING[i]}
+          initial={{ y: "100%", opacity: 0, filter: "blur(10px)" }}
+          animate={{ y: "0%", opacity: 1, filter: "blur(0px)" }}
+          exit={{ y: "-100%", opacity: 0, filter: "blur(10px)" }}
+          transition={{ duration: 0.65, ease: EASE }}
+          className="text-gradient-animated col-start-1 row-start-1 whitespace-nowrap pr-[0.05em]"
+        >
+          {ROTATING[i]}
+        </motion.span>
+      </AnimatePresence>
+    </span>
+  );
+}
 
 export function HeroSection() {
-  const heroRef = useRef<HTMLElement | null>(null);
-
-  // Continuous Scroll-Driven 3D Fan-Out & Parallax Choreography
-  const { scrollYProgress } = useScroll({
-    target: heroRef,
-    offset: ["start start", "end start"],
-  });
-
-  const smoothProgress = useSpring(scrollYProgress, {
-    stiffness: 120,
-    damping: 24,
-    restDelta: 0.001,
-  });
-
-  // Copy gently lifts and recedes on scroll
-  const copyY = useTransform(smoothProgress, [0, 0.55], [0, -52]);
-  const copyOpacity = useTransform(smoothProgress, [0, 0.5], [1, 0.25]);
-  const copyScale = useTransform(smoothProgress, [0, 0.55], [1, 0.95]);
-
-  // Center TuitionSuite iPad tilts upright in 3D & scales forward as you scroll
-  const centerRotateX = useTransform(smoothProgress, [0, 0.5], [16, 0]);
-  const centerScale = useTransform(smoothProgress, [0, 0.5], [0.92, 1.03]);
-  const centerY = useTransform(smoothProgress, [0, 0.6], [18, -42]);
-
-  // Left Fleetofy tablet physically fans outward to the left on scroll!
-  const leftX = useTransform(smoothProgress, [0, 0.55], [48, -68]);
-  const leftY = useTransform(smoothProgress, [0, 0.55], [28, -56]);
-  const leftRotate = useTransform(smoothProgress, [0, 0.55], [-2.5, -9.5]);
-
-  // Right Mahalaxmi mobile device physically fans outward to the right & rises faster!
-  const rightX = useTransform(smoothProgress, [0, 0.55], [-36, 54]);
-  const rightY = useTransform(smoothProgress, [0, 0.55], [38, -82]);
-  const rightRotate = useTransform(smoothProgress, [0, 0.55], [2, 8.5]);
+  const mx = useMotionValue(50);
+  const my = useMotionValue(35);
+  const spot = useMotionTemplate`radial-gradient(650px circle at ${mx}% ${my}%, rgba(var(--brand-rgb),0.18), transparent 60%)`;
+  function onMove(e: MouseEvent<HTMLElement>) {
+    const r = e.currentTarget.getBoundingClientRect();
+    mx.set(((e.clientX - r.left) / r.width) * 100);
+    my.set(((e.clientY - r.top) / r.height) * 100);
+  }
 
   return (
-    <section
-      id="top"
-      ref={heroRef}
-      className="relative pt-32 sm:pt-38 pb-4 overflow-hidden bg-gradient-to-b from-[#f5f5f7] to-white"
-    >
-
-      <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6">
-        {/* Centered Editorial Copy with Scroll Parallax */}
-        <motion.div
-          style={{ y: copyY, opacity: copyOpacity, scale: copyScale }}
-          className="mx-auto max-w-3xl text-center"
-        >
-          <motion.div
-            initial={{ opacity: 0, y: 14, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.45 }}
-            className="inline-flex items-center gap-2 rounded-full bg-white/85 backdrop-blur-md border border-[#e8e8ed] px-4 py-1.5 text-xs font-semibold text-[#0071e3] shadow-2xs mb-6"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-[#0071e3]" aria-hidden="true" />
-            100% Remote Studio • Web, App, AI Automation &amp; WordPress
-          </motion.div>
-
-          <motion.h1
-            initial={{ opacity: 0, y: 22 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
-            className="text-4xl sm:text-5xl md:text-[58px] font-bold tracking-[-0.035em] text-[#1d1d1f] leading-[1.07]"
-          >
-            Digital Products &amp;{" "}
-            <span className="text-[#0071e3]">AI Systems</span>
-            <br />
-            Crafted Remotely Across India
-          </motion.h1>
-
-          <motion.p
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 0.14 }}
-            className="mt-5 text-sm sm:text-base text-[#6e6e73] max-w-xl mx-auto leading-relaxed"
-          >
-            High-speed SaaS apps, mobile experiences, AI automations &amp; WordPress
-            platforms delivered across{" "}
-            <strong className="text-[#1d1d1f] font-semibold">
-              Nagpur, Pune, Maharashtra, Jamshedpur, Chandigarh &amp; Mohali.
-            </strong>
-          </motion.p>
-
-          {/* Dual Pill CTAs */}
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 0.22 }}
-            className="mt-7 flex flex-wrap items-center justify-center gap-3.5"
-          >
-            <motion.a
-              whileHover={{ y: -3, scale: 1.02 }}
-              whileTap={{ scale: 0.97 }}
-              href="#work"
-              className="btn-iris btn-shine inline-flex items-center justify-center gap-1.5 rounded-full px-7 py-3.5 text-xs sm:text-[13px] font-semibold text-white cursor-pointer"
-            >
-              Explore Live Projects
-              <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
-            </motion.a>
-
-            <motion.a
-              whileHover={{ y: -3, scale: 1.02 }}
-              whileTap={{ scale: 0.97 }}
-              href="#contact"
-              className="inline-flex items-center justify-center gap-2 rounded-full bg-[#1d1d1f] hover:bg-[#333336] px-7 py-3.5 text-xs sm:text-[13px] font-semibold text-white shadow-[0_12px_28px_-6px_rgba(0,0,0,0.35)] cursor-pointer"
-            >
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
-              </span>
-              Send Direct Enquiry
-            </motion.a>
-          </motion.div>
-        </motion.div>
-
-        {/* Scroll-Driven 3D Fan-Out 3-Device Showcase */}
-        <div
-          style={{ perspective: 1500 }}
-          className="relative mx-auto mt-14 sm:mt-16 max-w-5xl pb-10 sm:pb-12"
-        >
-          {/* 1. Left Wing Fan-Out Tablet — Fleetofy */}
-          <motion.a
-            href="https://www.fleetofy.com/"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Fleetofy live website"
-            initial={{ opacity: 0, y: 48 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.75, delay: 0.24, ease: [0.22, 1, 0.36, 1] }}
-            style={{
-              x: leftX,
-              y: leftY,
-              rotate: leftRotate,
-            }}
-            whileHover={{ scale: 1.03 }}
-            className="hidden md:block absolute left-2 lg:-left-2 top-8 w-[48%] rounded-[24px] bg-[#1d1d1f] p-[7px] shadow-[0_28px_65px_-15px_rgba(0,0,0,0.32)] z-10 cursor-pointer will-change-transform"
-          >
-            <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[18px] bg-white">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/projects/fleetofy.png"
-                alt="Fleetofy live website screenshot"
-                className="h-full w-full object-cover object-top"
-              />
-            </div>
-          </motion.a>
-
-          {/* 2. Center Main 3D-Unfolding Tablet — TuitionSuite */}
-          <motion.a
-            href="https://tuitionsuite.in/"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="TuitionSuite live website"
-            initial={{ opacity: 0, y: 44 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
-            style={{
-              rotateX: centerRotateX,
-              scale: centerScale,
-              y: centerY,
-              transformStyle: "preserve-3d",
-            }}
-            className="relative z-20 block mx-auto w-full md:w-[75%] rounded-[22px] sm:rounded-[30px] md:rounded-[34px] bg-[#1d1d1f] p-[7px] sm:p-[10px] md:p-[11px] shadow-[0_38px_90px_-16px_rgba(0,0,0,0.38)] cursor-pointer will-change-transform"
-          >
-            <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[16px] sm:rounded-[21px] md:rounded-[24px] bg-white">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/projects/tuitionsuite.png"
-                alt="TuitionSuite live website screenshot"
-                className="h-full w-full object-cover object-top"
-              />
-            </div>
-          </motion.a>
-
-          {/* 3. Right Side Fan-Out Mobile Device — Mahalaxmi Visuals */}
-          <motion.a
-            href="https://www.mahalaxmivisuals.com/"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Mahalaxmi Visuals live website"
-            initial={{ opacity: 0, y: 52 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.75, delay: 0.3, ease: [0.22, 1, 0.36, 1] }}
-            style={{
-              x: rightX,
-              y: rightY,
-              rotate: rightRotate,
-            }}
-            whileHover={{ scale: 1.04 }}
-            className="hidden sm:block absolute right-0 md:-right-2 lg:-right-4 top-8 sm:w-[24%] md:w-[22.5%] rounded-[28px] md:rounded-[34px] bg-[#1d1d1f] p-[6px] md:p-[8px] shadow-[0_32px_75px_-12px_rgba(0,0,0,0.5)] ring-1 ring-white/20 z-30 cursor-pointer will-change-transform"
-          >
-            <div className="relative overflow-hidden rounded-[22px] md:rounded-[27px] bg-[#090b10]">
-              <div
-                aria-hidden="true"
-                className="absolute top-2 left-1/2 -translate-x-1/2 h-1.5 w-11 rounded-full bg-black/90 z-10 ring-1 ring-white/10"
-              />
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/projects/mahalaxmivisuals-mobile.png"
-                alt="Mahalaxmi Visuals mobile device screenshot"
-                className="w-full aspect-[390/760] object-cover object-top"
-              />
-            </div>
-          </motion.a>
-        </div>
+    <section id="top" onMouseMove={onMove} className="relative flex min-h-[92svh] items-center overflow-hidden pb-16 pt-28 sm:pt-32">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        <div className="bg-grid absolute inset-x-0 top-0 h-[760px]" />
+        <motion.div className="absolute inset-0" style={{ background: spot }} />
+        <div className="blob-a absolute -top-24 left-[8%] h-[420px] w-[520px] rounded-full bg-brand/25 blur-[120px]" />
+        <div className="blob-b absolute right-[4%] top-[18%] h-[380px] w-[480px] rounded-full bg-accent/25 blur-[120px]" />
       </div>
 
-      {/* Smooth Warm Pearl Bottom Dissolve */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-24 sm:h-32 bg-gradient-to-t from-[#ffffff] via-[#ffffff]/95 to-transparent z-40"
-      />
+      <div className="relative mx-auto w-full max-w-6xl px-4 text-center sm:px-6">
+        <motion.a
+          href="#showcase"
+          initial={{ opacity: 0, y: 14, scale: 0.95 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.6, ease: EASE }}
+          className="conic-border group inline-flex items-center gap-2.5 rounded-full bg-white/80 py-1 pl-1 pr-4 text-[13px] text-muted backdrop-blur-md hover:text-foreground"
+        >
+          <span className="shrink-0 whitespace-nowrap rounded-full bg-ink px-2.5 py-0.5 text-[12px] font-semibold text-lime">{PROJECTS.length} live</span>
+          <span className="sm:hidden">Web · Apps · AI · WordPress</span>
+          <span className="hidden sm:inline">Remote studio for Web, Apps, AI &amp; WordPress</span>
+          <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden="true" />
+        </motion.a>
+
+        <h1 className="mt-7 text-[42px] font-semibold leading-[1.04] tracking-[-0.05em] text-foreground sm:text-6xl md:text-7xl lg:text-[84px]">
+          <span className="block">
+            <BlurWords text="We build" />
+            <motion.span
+              initial={{ opacity: 0, scale: 0.94, filter: "blur(14px)" }}
+              animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+              transition={{ duration: 1, delay: 0.3, ease: EASE }}
+              className="inline-block"
+            >
+              <RotatingWord />
+            </motion.span>
+          </span>
+          <span className="block">
+            <BlurWords text="that grow your business." delay={0.45} />
+          </span>
+        </h1>
+
+        <motion.p
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.8, delay: 0.85, ease: EASE }}
+          className="mx-auto mt-7 max-w-2xl text-lg leading-relaxed text-muted"
+        >
+          Antech Digital is a remote engineering studio. Fast web apps, mobile apps, AI automations and WordPress sites for growing businesses across India.
+        </motion.p>
+
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.8, delay: 1, ease: EASE }}
+          className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row"
+        >
+          <Magnetic>
+            <a
+              href="#contact"
+              className="btn-shine group inline-flex items-center gap-2 rounded-full bg-brand px-7 py-4 text-[15px] font-semibold text-white shadow-[0_20px_50px_-12px_rgba(var(--brand-rgb),0.65)] transition-transform hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2"
+            >
+              Start your project
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white text-brand transition-transform group-hover:rotate-45">
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </span>
+            </a>
+          </Magnetic>
+          <Magnetic strength={0.25}>
+            <a
+              href="#showcase"
+              className="inline-flex items-center gap-2.5 rounded-full border border-ink/15 bg-white/70 px-6 py-4 text-[15px] font-medium text-foreground backdrop-blur hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+            >
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-ink">
+                <Play className="h-3 w-3 fill-lime text-lime" aria-hidden="true" />
+              </span>
+              See live work
+            </a>
+          </Magnetic>
+        </motion.div>
+
+        <motion.ul
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 1, delay: 1.2 }}
+          className="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[14px] text-muted"
+        >
+          {["Quote within 24 hours", "You own 100% of the code", "Weekly progress updates"].map((t) => (
+            <li key={t} className="inline-flex items-center gap-1.5">
+              <Check className="h-4 w-4 text-brand" aria-hidden="true" />
+              {t}
+            </li>
+          ))}
+        </motion.ul>
+      </div>
     </section>
   );
 }

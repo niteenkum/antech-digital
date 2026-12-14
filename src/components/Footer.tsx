@@ -1,100 +1,51 @@
 import { COMPANY, PROJECTS, REMOTE_HUBS } from "@/data/antech";
+import { Logo } from "./Navbar";
+
+const SERVICES = ["Web Development", "App Development", "AI Automation", "WordPress Development"];
 
 export function Footer() {
   return (
-    <footer className="bg-[#ffffff] border-t border-[#e8e8ed] pt-14 pb-10">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="grid sm:grid-cols-2 lg:grid-cols-12 gap-10 pb-12 border-b border-[#e8e8ed]">
-          {/* Brand Column */}
-          <div className="lg:col-span-4 space-y-3">
-            <a href="#top" className="inline-flex items-center gap-2">
-              <span className="flex h-6 w-6 items-center justify-center rounded-lg btn-iris text-white text-xs font-bold">
-                A
-              </span>
-              <span className="text-base font-bold tracking-tight text-[#1d1d1f]">
-                Antech<span className="text-[#0071e3]">.</span>
-              </span>
-            </a>
-            <p className="text-xs sm:text-[13px] text-[#6e6e73] max-w-xs leading-relaxed">
-              100% remote-first engineering studio delivering Web Apps, Mobile
-              Apps, AI Automations &amp; WordPress platforms at{" "}
-              <span className="font-semibold text-[#1d1d1f]">
-                {COMPANY.domain}
-              </span>
-              .
-            </p>
+    <footer className="relative overflow-hidden border-t border-white/10 bg-ink text-white">
+      <div className="mx-auto max-w-6xl px-4 pt-20 sm:px-6">
+        <div className="grid gap-12 pb-16 sm:grid-cols-2 lg:grid-cols-12">
+          <div className="space-y-5 lg:col-span-4">
+            <Logo dark />
+            <p className="max-w-xs text-sm leading-relaxed text-white/50">A remote engineering studio building web apps, mobile apps, AI automations and WordPress sites.</p>
+            <a href={`mailto:${COMPANY.email}`} className="text-sm font-medium text-lime hover:underline">{COMPANY.email}</a>
           </div>
-
-          {/* Live Portfolio Column */}
-          <div className="lg:col-span-3 space-y-2.5">
-            <div className="text-xs font-bold text-[#1d1d1f]">
-              Shipped Projects
-            </div>
-            <ul className="grid grid-cols-1 gap-1.5 text-xs text-[#6e6e73]">
+          <div className="lg:col-span-3">
+            <h3 className="font-mono text-[11px] uppercase tracking-[0.2em] text-white/40">Live work</h3>
+            <ul className="mt-4 space-y-2.5 text-sm">
               {PROJECTS.slice(0, 6).map((p) => (
-                <li key={p.id}>
-                  <a
-                    href={p.liveUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="hover:text-[#0071e3] transition-colors"
-                  >
-                    {p.title} ({p.domain})
-                  </a>
-                </li>
+                <li key={p.id}><a href={p.liveUrl} target="_blank" rel="noopener noreferrer" className="text-white/65 transition-colors hover:text-white">{p.title}</a></li>
               ))}
             </ul>
           </div>
-
-          {/* Services Column */}
-          <div className="lg:col-span-2 space-y-2.5">
-            <div className="text-xs font-bold text-[#1d1d1f]">Services</div>
-            <ul className="space-y-2 text-xs text-[#6e6e73]">
-              <li>
-                <a href="#services" className="hover:text-[#0071e3] transition-colors">
-                  Web Development
-                </a>
-              </li>
-              <li>
-                <a href="#services" className="hover:text-[#0071e3] transition-colors">
-                  App Development
-                </a>
-              </li>
-              <li>
-                <a href="#services" className="hover:text-[#0071e3] transition-colors">
-                  AI Automation
-                </a>
-              </li>
-              <li>
-                <a href="#services" className="hover:text-[#0071e3] transition-colors">
-                  WordPress Dev
-                </a>
-              </li>
+          <div className="lg:col-span-2">
+            <h3 className="font-mono text-[11px] uppercase tracking-[0.2em] text-white/40">Services</h3>
+            <ul className="mt-4 space-y-2.5 text-sm">
+              {SERVICES.map((s) => (
+                <li key={s}><a href="#services" className="text-white/65 transition-colors hover:text-white">{s}</a></li>
+              ))}
             </ul>
           </div>
-
-          {/* Active Client Cities Column */}
-          <div className="lg:col-span-3 space-y-2.5">
-            <div className="text-xs font-bold text-[#1d1d1f]">
-              Remote Client Hubs
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {REMOTE_HUBS.map((hub) => (
-                <span
-                  key={hub.city}
-                  className="rounded-full bg-white border border-[#e8e8ed] px-2.5 py-1 text-[11px] font-medium text-[#424245]"
-                >
-                  {hub.city}
-                </span>
+          <div className="lg:col-span-3">
+            <h3 className="font-mono text-[11px] uppercase tracking-[0.2em] text-white/40">Hubs</h3>
+            <div className="mt-4 flex flex-wrap gap-1.5">
+              {REMOTE_HUBS.map((h) => (
+                <span key={h.city} className="rounded-full bg-white/5 px-3 py-1 text-xs text-white/65 ring-1 ring-white/10">{h.city}</span>
               ))}
             </div>
           </div>
         </div>
-
-        <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#86868b]">
+        <div className="flex flex-col items-center justify-between gap-3 border-t border-white/10 py-6 text-xs text-white/40 sm:flex-row">
           <span>© 2026 {COMPANY.name}. All rights reserved.</span>
-          <span>100% Remote Company • {COMPANY.domain}</span>
+          <span>100% Remote · {COMPANY.domain}</span>
         </div>
+      </div>
+
+      <div aria-hidden="true" className="pointer-events-none select-none overflow-hidden">
+        <div className="text-gradient -mb-[0.2em] text-center text-[25vw] font-semibold leading-none tracking-[-0.07em] opacity-80">antech</div>
       </div>
     </footer>
   );

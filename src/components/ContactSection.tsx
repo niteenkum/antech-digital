@@ -19,20 +19,12 @@ const PROJECT_TYPES = [
   "WordPress Development",
 ];
 
-const BUDGET_OPTIONS = [
-  "Under ₹50k",
-  "₹50k – ₹1.5L",
-  "₹1.5L – ₹4L",
-  "₹4L+ / Retainer",
-];
-
 export function ContactSection() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [city, setCity] = useState("");
   const [projectType, setProjectType] = useState(PROJECT_TYPES[0]);
-  const [budget, setBudget] = useState(BUDGET_OPTIONS[1]);
   const [message, setMessage] = useState("");
 
   const [status, setStatus] = useState<
@@ -66,7 +58,6 @@ export function ContactSection() {
           phone,
           city,
           projectType,
-          budget,
           message,
         }),
       });
@@ -231,8 +222,8 @@ export function ContactSection() {
                   </div>
                 </div>
 
-                {/* Phone, City & Budget */}
-                <div className="grid sm:grid-cols-3 gap-3.5">
+                {/* Phone & City */}
+                <div className="grid sm:grid-cols-2 gap-3.5">
                   <div>
                     <label
                       htmlFor="contact-phone"
@@ -264,26 +255,6 @@ export function ContactSection() {
                       placeholder="Pune, Nagpur..."
                       className="w-full rounded-xl border border-[#e8e8ed] bg-[#ffffff] px-3.5 py-2.5 text-sm text-[#1d1d1f] placeholder:text-[#86868b] focus:bg-white focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/20"
                     />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="contact-budget"
-                      className="block text-xs font-medium text-[#6e6e73] mb-1"
-                    >
-                      Budget Range
-                    </label>
-                    <select
-                      id="contact-budget"
-                      value={budget}
-                      onChange={(e) => setBudget(e.target.value)}
-                      className="w-full rounded-xl border border-[#e8e8ed] bg-[#ffffff] px-3 py-2.5 text-sm text-[#1d1d1f] focus:bg-white focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/20 cursor-pointer"
-                    >
-                      {BUDGET_OPTIONS.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
                   </div>
                 </div>
 

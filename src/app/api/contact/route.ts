@@ -7,7 +7,6 @@ interface ContactPayload {
   phone?: string;
   city?: string;
   projectType: string;
-  budget?: string;
   message: string;
 }
 
@@ -29,7 +28,6 @@ export async function POST(request: NextRequest) {
     const phone = body.phone?.trim() ?? "";
     const city = body.city?.trim() ?? "";
     const projectType = body.projectType?.trim() || "Web App";
-    const budget = body.budget?.trim() || "Not specified";
     const message = body.message?.trim() ?? "";
 
     if (!name || !email || !message) {
@@ -61,7 +59,6 @@ export async function POST(request: NextRequest) {
         phone,
         city,
         projectType,
-        budget,
         message,
       });
 
@@ -91,7 +88,6 @@ export async function POST(request: NextRequest) {
     const safePhone = escapeHtml(phone || "Not provided");
     const safeCity = escapeHtml(city || "Not provided");
     const safeType = escapeHtml(projectType);
-    const safeBudget = escapeHtml(budget);
     const safeMessage = escapeHtml(message).replace(/\n/g, "<br />");
 
     await transporter.sendMail({
@@ -106,7 +102,6 @@ export async function POST(request: NextRequest) {
         `Phone/WhatsApp: ${phone || "Not provided"}`,
         `City: ${city || "Not provided"}`,
         `Project Type: ${projectType}`,
-        `Budget: ${budget}`,
         ``,
         `Message:`,
         message,
@@ -120,7 +115,6 @@ export async function POST(request: NextRequest) {
             <tr><td style="padding: 8px 0; color: #94a3b8;">Phone / WhatsApp</td><td style="padding: 8px 0;">${safePhone}</td></tr>
             <tr><td style="padding: 8px 0; color: #94a3b8;">City / Region</td><td style="padding: 8px 0;">${safeCity}</td></tr>
             <tr><td style="padding: 8px 0; color: #94a3b8;">Project Type</td><td style="padding: 8px 0; color: #fb923c; font-weight: bold;">${safeType}</td></tr>
-            <tr><td style="padding: 8px 0; color: #94a3b8;">Budget</td><td style="padding: 8px 0;">${safeBudget}</td></tr>
           </table>
           <div style="margin-top: 16px; padding: 14px; background: #1e293b; border-radius: 8px; line-height: 1.5;">
             <div style="font-size: 12px; color: #94a3b8; margin-bottom: 6px;">Project Brief</div>

@@ -1,5 +1,12 @@
 import { initializeApp, getApps, getApp, type FirebaseApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider, type Auth } from "firebase/auth";
+import {
+  getAuth,
+  GoogleAuthProvider,
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  signOut,
+  type Auth,
+} from "firebase/auth";
 import { getFirestore, type Firestore } from "firebase/firestore";
 import { getStorage, type FirebaseStorage } from "firebase/storage";
 
@@ -35,13 +42,47 @@ export const googleProvider = new GoogleAuthProvider();
 
 export function isAllowedAdminEmail(email: string | null | undefined): boolean {
   const raw = process.env.NEXT_PUBLIC_ADMIN_EMAILS?.trim();
-  if (!raw) return true; // If no allowlist is set, any Firebase Auth user in your project is allowed
+  if (!raw) return true;
   if (!email) return false;
   const allowed = raw
     .split(",")
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
   return allowed.includes(email.toLowerCase());
+}
+
+/**
+ * Provisions a new Firebase Auth client account using an isolated secondary
+ * Firebase App instance so the currently signed-in admin is NEVER signed out.
+ */
+export async function provisionClientAuthUser(
+  email: string,
+  password: string
+): Promise<string> {
+  if (!isFirebaseConfigured) {
+    throw new Error("Firebase is not configured.");
+  }
+
+  const secondaryName = "antech-client-provisioner";
+  const existing = getApps().find((a) => a.name === secondaryName);
+  const secondaryApp = existing ?? initializeApp(firebaseConfig, secondaryName);
+  const secondaryAuth = getAuth(secondaryApp);
+
+  try {
+    const cred = await createUserWithEmailAndPassword(
+      secondaryAuth,
+      email.trim(),
+      password
+    );
+    return cred.user.uid;
+  } finally {
+    await signOut(secondaryAuth).catch(() => {});
+  }
+}
+
+export async function sendClientPasswordReset(email: string): Promise<void> {
+  if (!auth) throw new Error("Firebase Auth is not initialized.");
+  await sendPasswordResetEmail(auth, email.trim());
 }
 
 export { app, auth, db, storage, firebaseConfig };

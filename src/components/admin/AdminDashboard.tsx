@@ -13,6 +13,7 @@ import {
 import {
   LayoutDashboard,
   Inbox,
+  Users,
   FolderKanban,
   Settings,
   LogOut,
@@ -30,8 +31,14 @@ import type {
   EnquiryRecord,
   EnquiryStatus,
   FirestoreProject,
+  ClientRecord,
+  ClientStatus,
+  ClientProject,
+  ClientProjectStatus,
+  ClientMilestone,
 } from "@/types/admin";
 import { EnquiriesPanel } from "./EnquiriesPanel";
+import { ClientsPanel } from "./ClientsPanel";
 import { ProjectsPanel } from "./ProjectsPanel";
 
 const RULES_SNIPPET = `rules_version = '2';
@@ -54,6 +61,14 @@ service cloud.firestore {
       allow read: if true;
       allow create, update, delete: if isAdmin();
     }
+    match /clients/{uid} {
+      allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid);
+      allow create, update, delete: if isAdmin();
+    }
+    match /clientProjects/{projectId} {
+      allow read: if isAdmin() || (request.auth != null && resource.data.clientUid == request.auth.uid);
+      allow create, update, delete: if isAdmin();
+    }
   }
 }`;
 
@@ -61,6 +76,8 @@ export function AdminDashboard({ user }: { user: User }) {
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [enquiries, setEnquiries] = useState<EnquiryRecord[]>([]);
+  const [clients, setClients] = useState<ClientRecord[]>([]);
+  const [clientProjects, setClientProjects] = useState<ClientProject[]>([]);
   const [projects, setProjects] = useState<FirestoreProject[]>([]);
   const [copiedRules, setCopiedRules] = useState(false);
 
@@ -121,14 +138,71 @@ export function AdminDashboard({ user }: { user: User }) {
       setProjects(rows);
     });
 
+    const clientsQ = query(
+      collection(db, "clients"),
+      orderBy("createdAt", "desc")
+    );
+    const unsubClients = onSnapshot(clientsQ, (snap) => {
+      const rows: ClientRecord[] = snap.docs.map((d) => {
+        const data = d.data();
+        const ts = data.createdAt as Timestamp | undefined;
+        return {
+          id: d.id,
+          uid: String(data.uid ?? d.id),
+          name: String(data.name ?? ""),
+          company: String(data.company ?? ""),
+          email: String(data.email ?? ""),
+          phone: String(data.phone ?? ""),
+          city: String(data.city ?? ""),
+          status: (data.status as ClientStatus) || "active",
+          createdAt: ts?.toDate ? ts.toDate() : null,
+        };
+      });
+      setClients(rows);
+    });
+
+    const clientProjectsQ = query(
+      collection(db, "clientProjects"),
+      orderBy("createdAt", "desc")
+    );
+    const unsubClientProjects = onSnapshot(clientProjectsQ, (snap) => {
+      const rows: ClientProject[] = snap.docs.map((d) => {
+        const data = d.data();
+        const ts = data.createdAt as Timestamp | undefined;
+        const rawMilestones = Array.isArray(data.milestones)
+          ? data.milestones
+          : [];
+        return {
+          id: d.id,
+          clientUid: String(data.clientUid ?? ""),
+          clientName: String(data.clientName ?? ""),
+          title: String(data.title ?? ""),
+          serviceType: String(data.serviceType ?? "Web Development"),
+          status: (data.status as ClientProjectStatus) || "onboarding",
+          progress: typeof data.progress === "number" ? data.progress : 0,
+          liveUrl: String(data.liveUrl ?? ""),
+          targetDate: String(data.targetDate ?? ""),
+          summary: String(data.summary ?? ""),
+          milestones: rawMilestones.map((m, idx) => ({
+            id: String((m as ClientMilestone).id ?? `m-${idx}`),
+            title: String((m as ClientMilestone).title ?? ""),
+            done: Boolean((m as ClientMilestone).done),
+          })),
+          createdAt: ts?.toDate ? ts.toDate() : null,
+        };
+      });
+      setClientProjects(rows);
+    });
+
     return () => {
       unsubEnquiries();
       unsubProjects();
+      unsubClients();
+      unsubClientProjects();
     };
   }, []);
 
   const newLeadsCount = enquiries.filter((e) => e.status === "new").length;
-  const wonDealsCount = enquiries.filter((e) => e.status === "won").length;
 
   const NAV_ITEMS: {
     id: AdminTab;
@@ -143,7 +217,8 @@ export function AdminDashboard({ user }: { user: User }) {
       icon: Inbox,
       badge: newLeadsCount > 0 ? newLeadsCount : undefined,
     },
-    { id: "projects", label: "Projects", icon: FolderKanban },
+    { id: "clients", label: "Clients", icon: Users },
+    { id: "projects", label: "Portfolio", icon: FolderKanban },
     { id: "settings", label: "Settings", icon: Settings },
   ];
 
@@ -372,14 +447,14 @@ export function AdminDashboard({ user }: { user: User }) {
                     accent: true,
                   },
                   {
-                    label: "Won Deals",
-                    value: wonDealsCount,
-                    sub: "Converted clients",
+                    label: "Active Clients",
+                    value: clients.filter((c) => c.status === "active").length,
+                    sub: `${clientProjects.length} assigned projects`,
                   },
                   {
-                    label: "Firestore Projects",
+                    label: "Portfolio Items",
                     value: projects.length,
-                    sub: "Portfolio items synced",
+                    sub: "Public showcase",
                   },
                 ].map((stat) => (
                   <div
@@ -467,6 +542,13 @@ export function AdminDashboard({ user }: { user: User }) {
                   <div className="space-y-2.5">
                     <button
                       type="button"
+                      onClick={() => setActiveTab("clients")}
+                      className="w-full text-left rounded-2xl bg-[#1d1d1f] text-white hover:bg-[#333336] px-4 py-3 text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      + Create Client &amp; Login Creds
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setActiveTab("enquiries")}
                       className="w-full text-left rounded-2xl bg-[#f5f5f7] hover:bg-[#e8e8ed] px-4 py-3 text-xs font-semibold text-[#1d1d1f] transition-colors cursor-pointer"
                     >
@@ -477,7 +559,7 @@ export function AdminDashboard({ user }: { user: User }) {
                       onClick={() => setActiveTab("projects")}
                       className="w-full text-left rounded-2xl bg-[#f5f5f7] hover:bg-[#e8e8ed] px-4 py-3 text-xs font-semibold text-[#1d1d1f] transition-colors cursor-pointer"
                     >
-                      Manage Portfolio Projects ({projects.length})
+                      Manage Public Portfolio ({projects.length})
                     </button>
                     <button
                       type="button"
@@ -494,6 +576,10 @@ export function AdminDashboard({ user }: { user: User }) {
 
           {activeTab === "enquiries" && (
             <EnquiriesPanel enquiries={enquiries} />
+          )}
+
+          {activeTab === "clients" && (
+            <ClientsPanel clients={clients} clientProjects={clientProjects} />
           )}
 
           {activeTab === "projects" && <ProjectsPanel projects={projects} />}

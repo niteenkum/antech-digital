@@ -42,6 +42,9 @@ export function Footer() {
           <span>© 2026 {COMPANY.name}. All rights reserved.</span>
           <div className="flex items-center gap-4">
             <span>100% Remote · {COMPANY.domain}</span>
+            <a href="/client" className="text-white/60 transition-colors hover:text-white">
+              Client Portal
+            </a>
             <a href="/admin" className="text-white/60 transition-colors hover:text-white">
               Admin
             </a>

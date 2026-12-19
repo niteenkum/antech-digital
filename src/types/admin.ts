@@ -37,4 +37,51 @@ export interface FirestoreProject {
   order: number;
 }
 
-export type AdminTab = "overview" | "enquiries" | "projects" | "settings";
+export type ClientStatus = "active" | "paused" | "archived";
+
+export interface ClientRecord {
+  id: string; // matches Firebase Auth UID
+  uid: string;
+  name: string;
+  company: string;
+  email: string;
+  phone: string;
+  city: string;
+  status: ClientStatus;
+  createdAt: Date | null;
+}
+
+export type ClientProjectStatus =
+  | "onboarding"
+  | "in-progress"
+  | "review"
+  | "completed"
+  | "on-hold";
+
+export interface ClientMilestone {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+export interface ClientProject {
+  id: string;
+  clientUid: string;
+  clientName: string;
+  title: string;
+  serviceType: string;
+  status: ClientProjectStatus;
+  progress: number;
+  liveUrl: string;
+  targetDate: string;
+  summary: string;
+  milestones: ClientMilestone[];
+  createdAt: Date | null;
+}
+
+export type AdminTab =
+  | "overview"
+  | "enquiries"
+  | "clients"
+  | "projects"
+  | "settings";

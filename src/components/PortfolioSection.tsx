@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence, useScroll, useSpring, useTransform } from "framer-motion";
 import { MapPin, ArrowUpRight, X, Lock } from "lucide-react";
 import { PROJECTS, ProjectCategory, ProjectItem } from "@/data/antech";
+import { db, isFirebaseConfigured } from "@/lib/firebase";
+import { collection, getDocs, orderBy, query } from "firebase/firestore";
 import { ProjectMockupPreview } from "./ProjectMockupPreview";
 import { SectionHeader, SpotlightCard } from "./ui";
 
@@ -74,8 +76,46 @@ function ProjectCard({ project, index, onExpand }: { project: ProjectItem; index
 
 export function PortfolioSection() {
   const [filter, setFilter] = useState<FilterValue>("all");
+  const [projects, setProjects] = useState<ProjectItem[]>(PROJECTS);
   const [selected, setSelected] = useState<ProjectItem | null>(null);
-  const filtered = filter === "all" ? PROJECTS : PROJECTS.filter((p) => p.category === filter);
+  const filtered = filter === "all" ? projects : projects.filter((p) => p.category === filter);
+
+  useEffect(() => {
+    if (!isFirebaseConfigured || !db) return;
+    let active = true;
+    getDocs(query(collection(db, "projects"), orderBy("order", "asc")))
+      .then((snap) => {
+        if (!active || snap.empty) return;
+        const rows: ProjectItem[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            title: String(data.title ?? ""),
+            domain: String(data.domain ?? ""),
+            liveUrl: String(data.liveUrl ?? ""),
+            category: data.category === "platform" ? "platform" : "saas",
+            categoryLabel: String(data.categoryLabel ?? "Web Platform"),
+            city: String(data.city ?? ""),
+            region: String(data.region ?? ""),
+            industry: String(data.industry ?? ""),
+            summary: String(data.summary ?? ""),
+            techStack: Array.isArray(data.techStack)
+              ? data.techStack.map(String)
+              : [],
+            imageSrc: String(data.imageSrc ?? ""),
+            captured: true,
+            featured: Boolean(data.featured),
+          };
+        });
+        setProjects(rows);
+      })
+      .catch(() => {
+        // Fallback silently to static PROJECTS if Firestore rules/config not ready
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!selected) return;

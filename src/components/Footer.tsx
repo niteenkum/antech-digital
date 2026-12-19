@@ -40,7 +40,12 @@ export function Footer() {
         </div>
         <div className="flex flex-col items-center justify-between gap-3 border-t border-white/10 py-6 text-xs text-white/40 sm:flex-row">
           <span>© 2026 {COMPANY.name}. All rights reserved.</span>
-          <span>100% Remote · {COMPANY.domain}</span>
+          <div className="flex items-center gap-4">
+            <span>100% Remote · {COMPANY.domain}</span>
+            <a href="/admin" className="text-white/60 transition-colors hover:text-white">
+              Admin
+            </a>
+          </div>
         </div>
       </div>
 

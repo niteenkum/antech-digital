@@ -4,6 +4,8 @@ import { useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
 import { Send, CheckCircle2, AlertCircle, Loader2, Mail, Clock, ShieldCheck } from "lucide-react";
 import { COMPANY } from "@/data/antech";
+import { db, isFirebaseConfigured } from "@/lib/firebase";
+import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 import { Magnetic } from "./ui";
 
 const PROJECT_TYPES = ["Web Development", "App Development", "AI Automation", "WordPress Development"];
@@ -34,11 +36,31 @@ export function ContactSection() {
     setStatus("submitting");
     setFeedback("");
     try {
-      const res = await fetch("/api/contact", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, phone, city, projectType, message }),
-      });
+      const firestorePromise =
+        isFirebaseConfigured && db
+          ? addDoc(collection(db, "enquiries"), {
+              name: name.trim(),
+              email: email.trim(),
+              phone: phone.trim(),
+              city: city.trim(),
+              projectType,
+              message: message.trim(),
+              status: "new",
+              notes: "",
+              createdAt: serverTimestamp(),
+            }).catch((err) => {
+              console.warn("[Firestore Enquiry Save Warning]", err);
+            })
+          : Promise.resolve();
+
+      const [res] = await Promise.all([
+        fetch("/api/contact", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, email, phone, city, projectType, message }),
+        }),
+        firestorePromise,
+      ]);
       const data = (await res.json()) as { ok?: boolean; message?: string; error?: string };
       if (!res.ok) {
         setStatus("error");

@@ -24,15 +24,109 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
-    // Clients can only read their own profile; admins manage all clients
+    // Clients can only read their own profile and update their own logo; admins manage all clients
     match /clients/{uid} {
       allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid);
-      allow create, update, delete: if isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['logoKey', 'logoUrl'])
+      );
     }
 
     // Clients can only read projects assigned to their UID; admins manage all
     match /clientProjects/{projectId} {
       allow read: if isAdmin() || (request.auth != null && resource.data.clientUid == request.auth.uid);
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Trello-style project tasks board
+    // - Admin: full CRUD and status moves across all columns
+    // - Client: read own project tasks; create ONLY in 'raised-by-client' with createdByRole='client';
+    //   edit/delete ONLY their own task while its status is still 'raised-by-client'
+    match /projectTasks/{taskId} {
+      allow read: if isAdmin() || (
+        request.auth != null && resource.data.clientUid == request.auth.uid
+      );
+
+      allow create: if isAdmin() || (
+        request.auth != null
+        && request.resource.data.clientUid == request.auth.uid
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.createdByRole == 'client'
+        && request.resource.data.status == 'raised-by-client'
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+      );
+
+      allow update: if isAdmin() || (
+        request.auth != null
+        && resource.data.clientUid == request.auth.uid
+        && resource.data.createdByRole == 'client'
+        && resource.data.status == 'raised-by-client'
+        && request.resource.data.clientUid == resource.data.clientUid
+        && request.resource.data.createdByRole == 'client'
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && request.resource.data.status == 'raised-by-client'
+        && request.resource.data.projectId == resource.data.projectId
+      );
+
+      allow delete: if isAdmin() || (
+        request.auth != null
+        && resource.data.clientUid == request.auth.uid
+        && resource.data.createdByRole == 'client'
+        && resource.data.status == 'raised-by-client'
+      );
+    }
+
+    // Shared project documents & assets vault (metadata in Firestore, files in Cloudflare R2)
+    match /projectFiles/{fileId} {
+      allow read: if isAdmin() || (
+        request.auth != null && resource.data.clientUid == request.auth.uid
+      );
+      allow create: if isAdmin() || (
+        request.auth != null
+        && request.resource.data.clientUid == request.auth.uid
+        && request.resource.data.uploadedByUid == request.auth.uid
+        && request.resource.data.uploadedByRole == 'client'
+        && request.resource.data.key is string
+        && request.resource.data.name is string
+      );
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || (
+        request.auth != null
+        && resource.data.clientUid == request.auth.uid
+        && resource.data.uploadedByUid == request.auth.uid
+        && resource.data.uploadedByRole == 'client'
+      );
+    }
+
+    // Real-time project chat messages (text in Firestore, attachments in Cloudflare R2)
+    match /projectMessages/{messageId} {
+      allow read: if isAdmin() || (
+        request.auth != null && resource.data.clientUid == request.auth.uid
+      );
+      allow create: if isAdmin() || (
+        request.auth != null
+        && request.resource.data.clientUid == request.auth.uid
+        && request.resource.data.senderUid == request.auth.uid
+        && request.resource.data.senderRole == 'client'
+      );
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || (
+        request.auth != null
+        && resource.data.clientUid == request.auth.uid
+        && resource.data.senderUid == request.auth.uid
+        && resource.data.senderRole == 'client'
+      );
+    }
+
+    // Invoices & payment receipts (clients can read their own; only admins write)
+    match /invoices/{invoiceId} {
+      allow read: if isAdmin() || (
+        request.auth != null && resource.data.clientUid == request.auth.uid
+      );
       allow create, update, delete: if isAdmin();
     }
   }

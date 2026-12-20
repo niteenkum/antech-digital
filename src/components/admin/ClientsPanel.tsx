@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, FormEvent } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   collection,
   addDoc,
@@ -13,7 +14,6 @@ import {
 import {
   UserPlus,
   Plus,
-  Search,
   KeyRound,
   Copy,
   Check,
@@ -23,18 +23,35 @@ import {
   ExternalLink,
   Trash2,
   Pencil,
-  X,
   Loader2,
   RefreshCw,
   Eye,
   EyeOff,
-  CheckSquare,
-  Square,
   FolderPlus,
   Calendar,
   Building2,
+  ChevronDown,
+  Search,
+  ArrowLeft,
+  LayoutGrid,
+  SlidersHorizontal,
+  MessageSquare,
+  FileText,
+  Phone,
+  Globe,
+  CheckCircle2,
+  Briefcase,
+  ArrowUpRight,
+  Receipt,
 } from "lucide-react";
+import { SideDrawer } from "./SideDrawer";
+import { ProjectBoard } from "@/components/shared/ProjectBoard";
+import { ProjectFilesPanel } from "@/components/shared/ProjectFilesPanel";
+import { ProjectChatPanel } from "@/components/shared/ProjectChatPanel";
+import { ClientLogoAvatar } from "@/components/shared/ClientLogoAvatar";
+import { BillingPanel } from "./BillingPanel";
 import {
+  auth,
   db,
   provisionClientAuthUser,
   sendClientPasswordReset,
@@ -60,11 +77,11 @@ const PROJECT_STATUS_META: Record<
 > = {
   onboarding: {
     label: "Onboarding",
-    className: "bg-[#f5f5f7] text-[#1d1d1f] border border-[#e8e8ed]",
+    className: "bg-[#f3ede4] text-[#14110f] border border-[#e8e0d4]",
   },
   "in-progress": {
     label: "In Progress",
-    className: "bg-[#0071e3] text-white",
+    className: "bg-[#ee4412] text-white",
   },
   review: {
     label: "In Review",
@@ -76,7 +93,7 @@ const PROJECT_STATUS_META: Record<
   },
   "on-hold": {
     label: "On Hold",
-    className: "bg-[#e8e8ed] text-[#6e6e73]",
+    className: "bg-[#e8e0d4] text-[#6b635b]",
   },
 };
 
@@ -110,9 +127,9 @@ function generateStrongPassword(): string {
 
 function getPortalUrl(): string {
   if (typeof window !== "undefined") {
-    return `${window.location.origin}/client`;
+    return `${window.location.origin}/login`;
   }
-  return "https://antech-kappa.vercel.app/client";
+  return "https://antech-kappa.vercel.app/login";
 }
 
 function formatCredentialsText(
@@ -169,17 +186,53 @@ const EMPTY_PROJECT_FORM: ProjectFormState = {
 export function ClientsPanel({
   clients,
   clientProjects,
+  selectedClientId: controlledClientId,
+  onSelectClient,
+  newClientTrigger = 0,
+  listResetNonce = 0,
+  unreadByProject = {},
+  unreadByClient = {},
+  openChatTrigger,
+  onViewStateChange,
 }: {
   clients: ClientRecord[];
   clientProjects: ClientProject[];
+  selectedClientId?: string | null;
+  onSelectClient?: (uid: string | null) => void;
+  newClientTrigger?: number;
+  listResetNonce?: number;
+  unreadByProject?: Record<string, number>;
+  unreadByClient?: Record<string, number>;
+  openChatTrigger?: { nonce: number; clientUid: string; projectId: string } | null;
+  onViewStateChange?: (state: {
+    clientUid: string | null;
+    projectId: string | null;
+    view: "board" | "files" | "chat" | "billing" | "details";
+  }) => void;
 }) {
-  const [search, setSearch] = useState("");
-  const [selectedClientId, setSelectedClientId] = useState<string | null>(
-    clients[0]?.uid ?? null
+  const [internalClientId, setInternalClientId] = useState<string | null>(null);
+  const selectedClientId =
+    controlledClientId !== undefined ? controlledClientId : internalClientId;
+
+  const [panelMode, setPanelMode] = useState<"list" | "board" | "details">(
+    selectedClientId ? "board" : "list"
   );
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | ClientStatus>("all");
+
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
+    null
+  );
+  const [projectView, setProjectView] = useState<
+    "board" | "files" | "chat" | "billing" | "details"
+  >("details");
+  const [logoError, setLogoError] = useState("");
+  const [taskCreateTrigger, setTaskCreateTrigger] = useState(0);
 
   // Create Client Modal
   const [clientModalOpen, setClientModalOpen] = useState(false);
+  const [lastNewClientTrigger, setLastNewClientTrigger] =
+    useState(newClientTrigger);
   const [cName, setCName] = useState("");
   const [cCompany, setCCompany] = useState("");
   const [cEmail, setCEmail] = useState("");
@@ -200,6 +253,107 @@ export function ClientsPanel({
   const [resetMessage, setResetMessage] = useState("");
   const [resetting, setResetting] = useState(false);
 
+  // Reset per-client transient state when parent switches selected client
+  const [prevClientUid, setPrevClientUid] = useState<string | null>(
+    selectedClientId
+  );
+  if (selectedClientId !== prevClientUid) {
+    setPrevClientUid(selectedClientId);
+    setSelectedProjectId(null);
+    setResetMessage("");
+  }
+
+  // Open Create Client drawer when triggered from the sidebar
+  if (newClientTrigger !== lastNewClientTrigger) {
+    setLastNewClientTrigger(newClientTrigger);
+    if (newClientTrigger > 0) {
+      setCName("");
+      setCCompany("");
+      setCEmail("");
+      setCPhone("");
+      setCCity("");
+      setShowPass(true);
+      setFirstProjTitle("");
+      setFirstProjService(SERVICE_OPTIONS[0]);
+      setClientError("");
+      setClientModalOpen(true);
+    }
+  }
+
+  // Reset to listing when parent clicks Clients in sidebar or breadcrumb
+  const [lastListResetNonce, setLastListResetNonce] = useState(listResetNonce);
+  if (listResetNonce !== lastListResetNonce) {
+    setLastListResetNonce(listResetNonce);
+    setPanelMode("list");
+    setSelectedProjectId(null);
+    setResetMessage("");
+  }
+
+  // Jump straight to a client project's Chat tab when triggered by notification toast
+  const [lastChatNonce, setLastChatNonce] = useState(
+    openChatTrigger?.nonce ?? 0
+  );
+  if (openChatTrigger && openChatTrigger.nonce !== lastChatNonce) {
+    setLastChatNonce(openChatTrigger.nonce);
+    if (openChatTrigger.projectId) {
+      setSelectedProjectId(openChatTrigger.projectId);
+    }
+    setPanelMode("details");
+    setProjectView("chat");
+  }
+
+  const switchView = (next: "board" | "files" | "chat" | "billing" | "details") => {
+    setProjectView(next);
+    const activeCli = selectedClientId
+      ? clients.find((c) => c.uid === selectedClientId) ?? null
+      : null;
+    const activeProjs = activeCli
+      ? clientProjects.filter((p) => p.clientUid === activeCli.uid)
+      : [];
+    const activeProj =
+      activeProjs.find((p) => p.id === selectedProjectId) ??
+      activeProjs[0] ??
+      null;
+    onViewStateChange?.({
+      clientUid: activeCli?.uid ?? null,
+      projectId: activeProj?.id ?? null,
+      view: next,
+    });
+  };
+
+  function openClientMode(clientUid: string, mode: "board" | "details") {
+    selectClient(clientUid);
+    setPanelMode(mode);
+    const view = mode === "board" ? "board" : "details";
+    setProjectView(view);
+    const firstProj =
+      clientProjects.find((p) => p.clientUid === clientUid) ?? null;
+    onViewStateChange?.({
+      clientUid,
+      projectId: firstProj?.id ?? null,
+      view,
+    });
+  }
+
+  function backToClientsList() {
+    selectClient(null);
+    setPanelMode("list");
+    onViewStateChange?.({
+      clientUid: null,
+      projectId: null,
+      view: "board",
+    });
+  }
+
+  // Edit Client Profile Drawer
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
+  const [epName, setEpName] = useState("");
+  const [epCompany, setEpCompany] = useState("");
+  const [epPhone, setEpPhone] = useState("");
+  const [epCity, setEpCity] = useState("");
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState("");
+
   // Add/Edit Client Project Modal
   const [projectModalOpen, setProjectModalOpen] = useState(false);
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
@@ -207,25 +361,35 @@ export function ClientsPanel({
   const [savingProject, setSavingProject] = useState(false);
   const [projectError, setProjectError] = useState("");
 
-  const filteredClients = clients.filter((c) => {
-    const q = search.trim().toLowerCase();
-    return (
-      !q ||
-      c.name.toLowerCase().includes(q) ||
-      c.company.toLowerCase().includes(q) ||
-      c.email.toLowerCase().includes(q) ||
-      c.city.toLowerCase().includes(q)
-    );
-  });
-
-  const activeClient =
-    filteredClients.find((c) => c.uid === selectedClientId) ??
-    filteredClients[0] ??
-    null;
+  const activeClient = selectedClientId
+    ? clients.find((c) => c.uid === selectedClientId) ?? null
+    : null;
 
   const activeProjects = activeClient
     ? clientProjects.filter((p) => p.clientUid === activeClient.uid)
     : [];
+
+  const filteredClients = clients.filter((c) => {
+    const matchesStatus = statusFilter === "all" || c.status === statusFilter;
+    const q = search.trim().toLowerCase();
+    const matchesQuery =
+      !q ||
+      c.name.toLowerCase().includes(q) ||
+      c.company.toLowerCase().includes(q) ||
+      c.email.toLowerCase().includes(q) ||
+      c.city.toLowerCase().includes(q);
+    return matchesStatus && matchesQuery;
+  });
+
+  function selectClient(uid: string | null) {
+    if (onSelectClient) {
+      onSelectClient(uid);
+    } else {
+      setInternalClientId(uid);
+    }
+    setSelectedProjectId(null);
+    setResetMessage("");
+  }
 
   function openNewClientModal() {
     setCName("");
@@ -293,12 +457,15 @@ export function ClientsPanel({
         password: cPassword,
         phone: cPhone.trim(),
       });
-      setSelectedClientId(uid);
+      setCPassword(generateStrongPassword());
+      selectClient(uid);
+      setPanelMode("details");
+      setProjectView("details");
       setClientModalOpen(false);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Could not create client.";
       if (msg.includes("email-already-in-use")) {
-        setClientError("A Firebase account with this email already exists.");
+        setClientError("An account with this email already exists.");
       } else if (msg.includes("invalid-email")) {
         setClientError("Please enter a valid email address.");
       } else if (msg.includes("weak-password")) {
@@ -314,6 +481,41 @@ export function ClientsPanel({
   async function handleClientStatus(uid: string, status: ClientStatus) {
     if (!db) return;
     await updateDoc(doc(db, "clients", uid), { status });
+  }
+
+  function openEditProfileDrawer(client: ClientRecord) {
+    setEpName(client.name);
+    setEpCompany(client.company);
+    setEpPhone(client.phone);
+    setEpCity(client.city);
+    setProfileError("");
+    setEditProfileOpen(true);
+  }
+
+  async function handleSaveProfile(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!db || !activeClient) return;
+    if (!epName.trim()) {
+      setProfileError("Client name is required.");
+      return;
+    }
+    setSavingProfile(true);
+    setProfileError("");
+    try {
+      await updateDoc(doc(db, "clients", activeClient.uid), {
+        name: epName.trim(),
+        company: epCompany.trim(),
+        phone: epPhone.trim(),
+        city: epCity.trim(),
+      });
+      setEditProfileOpen(false);
+    } catch (err) {
+      setProfileError(
+        err instanceof Error ? err.message : "Could not update profile."
+      );
+    } finally {
+      setSavingProfile(false);
+    }
   }
 
   async function handleSendPasswordReset(email: string) {
@@ -342,7 +544,7 @@ export function ClientsPanel({
       return;
     }
     await deleteDoc(doc(db, "clients", client.uid));
-    if (selectedClientId === client.uid) setSelectedClientId(null);
+    if (selectedClientId === client.uid) backToClientsList();
   }
 
   function openAddProjectModal() {
@@ -445,11 +647,6 @@ export function ClientsPanel({
     });
   }
 
-  async function handleProjectProgress(projectId: string, progress: number) {
-    if (!db) return;
-    await updateDoc(doc(db, "clientProjects", projectId), { progress });
-  }
-
   async function handleProjectStatus(
     projectId: string,
     status: ClientProjectStatus
@@ -478,566 +675,1286 @@ export function ClientsPanel({
   }
 
   return (
-    <div className="space-y-5">
-      {/* Top Action Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-sm">
-          <Search
-            className="w-4 h-4 text-[#86868b] absolute left-3.5 top-1/2 -translate-y-1/2"
-            aria-hidden="true"
-          />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search clients, companies, cities..."
-            className="w-full rounded-full border border-[#e8e8ed] bg-white pl-10 pr-4 py-2 text-sm text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:outline-none"
-          />
-        </div>
-
-        <button
-          type="button"
-          onClick={openNewClientModal}
-          className="btn-iris inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-white cursor-pointer shrink-0"
-        >
-          <UserPlus className="w-3.5 h-3.5" />
-          New Client + Credentials
-        </button>
-      </div>
-
-      {/* Main Split View */}
+    <div className="space-y-4 min-w-0">
+      {/* Empty State */}
       {clients.length === 0 ? (
-        <div className="rounded-3xl bg-white border border-[#e8e8ed] p-12 text-center">
+        <div className="rounded-3xl bg-white border border-[#e8e0d4] p-12 text-center">
           <UserPlus
-            className="w-9 h-9 text-[#86868b] mx-auto"
+            className="w-9 h-9 text-[#9a9189] mx-auto"
             aria-hidden="true"
           />
-          <p className="mt-3 text-sm font-semibold text-[#1d1d1f]">
+          <p className="mt-3 text-sm font-semibold text-[#14110f]">
             No clients yet
           </p>
-          <p className="mt-1 text-xs text-[#6e6e73] max-w-md mx-auto">
+          <p className="mt-1 text-xs text-[#6b635b] max-w-md mx-auto">
             Create a client account with real login credentials for{" "}
-            <code className="rounded bg-[#f5f5f7] px-1.5 py-0.5 text-[#1d1d1f]">
+            <code className="rounded bg-[#f3ede4] px-1.5 py-0.5 text-[#14110f]">
               /client
             </code>{" "}
-            and assign their projects &amp; milestones right here.
+            and manage their projects &amp; task board right here.
           </p>
           <button
             type="button"
             onClick={openNewClientModal}
-            className="btn-iris mt-5 inline-flex items-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-semibold text-white cursor-pointer"
+            className="bg-[#ee4412] hover:bg-[#d63a0b] transition-colors shadow-sm shadow-[#ee4412]/20 mt-5 inline-flex items-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-semibold text-white cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             Create First Client
           </button>
         </div>
-      ) : (
-        <div className="grid lg:grid-cols-12 gap-5 items-start">
-          {/* Left Client List */}
-          <div className="lg:col-span-4 space-y-2.5 max-h-[700px] overflow-y-auto pr-1">
-            {filteredClients.map((client) => {
-              const count = clientProjects.filter(
-                (p) => p.clientUid === client.uid
-              ).length;
-              const isSelected = activeClient?.uid === client.uid;
-              return (
-                <button
-                  key={client.uid}
-                  type="button"
-                  onClick={() => {
-                    setSelectedClientId(client.uid);
-                    setResetMessage("");
-                  }}
-                  className={`w-full text-left rounded-2xl p-4 transition-all cursor-pointer border ${
-                    isSelected
-                      ? "bg-white border-[#0071e3] shadow-sm"
-                      : "bg-white/80 border-[#e8e8ed] hover:bg-white"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold text-[#1d1d1f] truncate">
-                        {client.name}
-                      </div>
-                      <div className="text-xs text-[#6e6e73] truncate">
-                        {client.company || client.email}
-                      </div>
-                    </div>
-                    <span className="shrink-0 rounded-full bg-[#f5f5f7] border border-[#e8e8ed] px-2 py-0.5 text-[10px] font-bold text-[#1d1d1f]">
-                      {count} {count === 1 ? "Project" : "Projects"}
-                    </span>
-                  </div>
-
-                  <div className="mt-2 flex items-center justify-between text-[11px] text-[#86868b]">
-                    <span className="truncate">{client.email}</span>
-                    {client.city && (
-                      <span className="shrink-0 ml-2">{client.city}</span>
-                    )}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Right Client Details & Assigned Projects */}
-          {activeClient && (
-            <div className="lg:col-span-8 space-y-5">
-              {/* Client Info Card */}
-              <div className="rounded-3xl bg-white border border-[#e8e8ed] p-6 space-y-4 shadow-2xs">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-lg font-bold text-[#1d1d1f]">
-                        {activeClient.name}
-                      </h3>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
-                          activeClient.status === "active"
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-[#e8e8ed] text-[#6e6e73]"
-                        }`}
-                      >
-                        {activeClient.status}
-                      </span>
-                    </div>
-
-                    <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-[#6e6e73]">
-                      {activeClient.company && (
-                        <span className="inline-flex items-center gap-1">
-                          <Building2 className="w-3 h-3" />
-                          {activeClient.company}
-                        </span>
-                      )}
-                      <span className="inline-flex items-center gap-1">
-                        <Mail className="w-3 h-3" />
-                        {activeClient.email}
-                      </span>
-                      {activeClient.city && (
-                        <span className="inline-flex items-center gap-1">
-                          <MapPin className="w-3 h-3 text-[#0071e3]" />
-                          {activeClient.city}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <select
-                      aria-label="Client status"
-                      value={activeClient.status}
-                      onChange={(e) =>
-                        handleClientStatus(
-                          activeClient.uid,
-                          e.target.value as ClientStatus
-                        )
-                      }
-                      className="rounded-full border border-[#e8e8ed] bg-[#f5f5f7] px-3 py-1.5 text-xs font-semibold text-[#1d1d1f] cursor-pointer"
-                    >
-                      <option value="active">Active</option>
-                      <option value="paused">Paused</option>
-                      <option value="archived">Archived</option>
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteClient(activeClient)}
-                      aria-label="Delete client"
-                      className="rounded-full p-2 border border-[#e8e8ed] text-[#6e6e73] hover:text-rose-600 hover:border-rose-200 cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2.5 pt-3 border-t border-[#f0f0f2]">
-                  <button
-                    type="button"
-                    disabled={resetting}
-                    onClick={() => handleSendPasswordReset(activeClient.email)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#e8e8ed] bg-[#f5f5f7] hover:bg-[#e8e8ed] px-4 py-2 text-xs font-semibold text-[#1d1d1f] cursor-pointer disabled:opacity-60"
-                  >
-                    {resetting ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <KeyRound className="w-3.5 h-3.5 text-[#0071e3]" />
-                    )}
-                    Send Password Reset Link
-                  </button>
-
-                  {activeClient.phone && (
-                    <a
-                      href={buildWhatsAppLink(
-                        activeClient.phone,
-                        `Hi ${activeClient.name}, you can track your project updates anytime at ${getPortalUrl()} using your registered email (${activeClient.email}).`
-                      )}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-full bg-[#1d1d1f] hover:bg-[#333336] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5 text-emerald-400" />
-                      WhatsApp Client
-                    </a>
-                  )}
-
-                  <a
-                    href="/client"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0071e3] hover:underline ml-auto"
-                  >
-                    Open /client Portal
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                </div>
-
-                {resetMessage && (
-                  <p className="text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
-                    {resetMessage}
-                  </p>
-                )}
+      ) : panelMode === "list" || !activeClient ? (
+        /* ───────── MODE 1: CLIENTS LISTING ───────── */
+        <div className="space-y-4">
+          {/* Search + Status Filters + New Client */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
+              <div className="relative w-full sm:w-72">
+                <Search
+                  className="w-4 h-4 text-[#9a9189] absolute left-3.5 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search clients, company, city..."
+                  className="w-full rounded-full border border-[#e8e0d4] bg-white pl-10 pr-4 py-2 text-xs text-[#14110f] placeholder:text-[#9a9189] focus:border-[#ee4412] focus:outline-none"
+                />
               </div>
 
-              {/* Assigned Projects Section */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-bold text-[#1d1d1f]">
-                    Assigned Projects ({activeProjects.length})
-                  </h4>
+              <div className="inline-flex items-center gap-1 rounded-full bg-white border border-[#e8e0d4] p-1">
+                {(["all", "active", "paused", "archived"] as const).map(
+                  (st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setStatusFilter(st)}
+                      className={`rounded-full px-3 py-1 text-[11px] font-semibold capitalize transition-colors cursor-pointer ${
+                        statusFilter === st
+                          ? "bg-[#14110f] text-white"
+                          : "text-[#6b635b] hover:text-[#14110f]"
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={openNewClientModal}
+              className="bg-[#ee4412] hover:bg-[#d63a0b] transition-colors shadow-sm shadow-[#ee4412]/20 inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-white cursor-pointer shrink-0"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              New Client
+            </button>
+          </div>
+
+          {/* Listing Rows */}
+          {filteredClients.length === 0 ? (
+            <div className="rounded-3xl bg-white border border-[#e8e0d4] p-10 text-center">
+              <p className="text-sm font-semibold text-[#14110f]">
+                No matching clients found
+              </p>
+              <p className="mt-1 text-xs text-[#6b635b]">
+                Try a different search keyword or status filter.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {filteredClients.map((client) => {
+                const projs = clientProjects.filter(
+                  (p) => p.clientUid === client.uid
+                );
+                const unread = unreadByClient[client.uid] || 0;
+
+                return (
+                  <div
+                    key={client.uid}
+                    className="rounded-2xl bg-white border border-[#e8e0d4] hover:border-[#c9bfb0] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors shadow-2xs"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <ClientLogoAvatar
+                        clientUid={client.uid}
+                        name={client.name}
+                        logoKey={client.logoKey}
+                        logoUrl={client.logoUrl}
+                        sizeClass="h-11 w-11"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm font-bold text-[#14110f] truncate">
+                            {client.name}
+                          </h3>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              client.status === "active"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-[#e8e0d4] text-[#6b635b]"
+                            }`}
+                          >
+                            {client.status}
+                          </span>
+                          <span className="rounded-full bg-[#f3ede4] px-2 py-0.5 text-[10px] font-semibold text-[#6b635b]">
+                            {projs.length}{" "}
+                            {projs.length === 1 ? "Project" : "Projects"}
+                          </span>
+                          {unread > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const firstProj = projs[0];
+                                openClientMode(client.uid, "details");
+                                if (firstProj) setSelectedProjectId(firstProj.id);
+                                setProjectView("chat");
+                              }}
+                              className="inline-flex items-center gap-1 rounded-full bg-[#ee4412] px-2 py-0.5 text-[10px] font-bold text-white cursor-pointer"
+                            >
+                              <MessageSquare className="w-2.5 h-2.5" />
+                              {unread} new
+                            </button>
+                          )}
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[#6b635b]">
+                          {client.company && (
+                            <span className="inline-flex items-center gap-1">
+                              <Building2 className="w-3 h-3" />
+                              {client.company}
+                            </span>
+                          )}
+                          <span className="inline-flex items-center gap-1 truncate">
+                            <Mail className="w-3 h-3" />
+                            {client.email}
+                          </span>
+                          {client.city && (
+                            <span className="inline-flex items-center gap-1">
+                              <MapPin className="w-3 h-3 text-[#ee4412]" />
+                              {client.city}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Two Clear Primary Buttons per Row */}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openClientMode(client.uid, "board")}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[#14110f] hover:bg-[#ee4412] px-4 py-2 text-xs font-semibold text-white transition-colors cursor-pointer"
+                      >
+                        <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+                        View Board
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openClientMode(client.uid, "details")}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[#e8e0d4] bg-[#fbf8f3] hover:bg-[#f3ede4] px-4 py-2 text-xs font-semibold text-[#14110f] transition-colors cursor-pointer"
+                      >
+                        <SlidersHorizontal
+                          className="w-3.5 h-3.5 text-[#6b635b]"
+                          aria-hidden="true"
+                        />
+                        View Details
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : panelMode === "board" ? (
+        /* ───────── MODE 2: SIMPLE FULL-WIDTH BOARD VIEW ───────── */
+        (() => {
+          const activeProject =
+            activeProjects.find((p) => p.id === selectedProjectId) ??
+            activeProjects[0] ??
+            null;
+
+          return (
+            <div className="space-y-3 min-w-0">
+              {/* Minimal 1-Line Board Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={backToClientsList}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#e8e0d4] bg-white hover:bg-[#f3ede4] px-3 py-1.5 text-xs font-semibold text-[#14110f] cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    Clients
+                  </button>
+
+                  <div className="flex items-center gap-2 min-w-0">
+                    <ClientLogoAvatar
+                      clientUid={activeClient.uid}
+                      name={activeClient.name}
+                      logoKey={activeClient.logoKey}
+                      logoUrl={activeClient.logoUrl}
+                      sizeClass="h-7 w-7"
+                    />
+                    {activeProjects.length > 1 ? (
+                      <div className="flex items-center gap-1 overflow-x-auto">
+                        {activeProjects.map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedProjectId(p.id);
+                              onViewStateChange?.({
+                                clientUid: activeClient.uid,
+                                projectId: p.id,
+                                view: "board",
+                              });
+                            }}
+                            className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                              p.id === activeProject?.id
+                                ? "bg-[#14110f] text-white"
+                                : "bg-white border border-[#e8e0d4] text-[#6b635b] hover:text-[#14110f]"
+                            }`}
+                          >
+                            {p.title}
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-sm font-bold text-[#14110f] truncate">
+                        {activeProject?.title || activeClient.name}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {activeProject && (
+                    <div className="relative">
+                      <select
+                        aria-label="Project status"
+                        value={activeProject.status}
+                        onChange={(e) =>
+                          handleProjectStatus(
+                            activeProject.id,
+                            e.target.value as ClientProjectStatus
+                          )
+                        }
+                        className="appearance-none rounded-full border border-[#e8e0d4] bg-white pl-3 pr-7 py-1.5 text-[11px] font-semibold text-[#14110f] cursor-pointer focus:border-[#ee4412] focus:outline-none"
+                      >
+                        {ALL_PROJECT_STATUSES.map((st) => (
+                          <option key={st} value={st}>
+                            {PROJECT_STATUS_META[st].label}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="pointer-events-none w-3 h-3 text-[#6b635b] absolute right-2 top-1/2 -translate-y-1/2" />
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => openClientMode(activeClient.uid, "details")}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#e8e0d4] bg-white hover:bg-[#f3ede4] px-3 py-1.5 text-xs font-semibold text-[#14110f] cursor-pointer"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-[#6b635b]" />
+                    Details
+                    {(unreadByClient[activeClient.uid] || 0) > 0 && (
+                      <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#ee4412] px-1 text-[9.5px] font-bold text-white leading-none">
+                        {unreadByClient[activeClient.uid]}
+                      </span>
+                    )}
+                  </button>
+
+                  {activeProject && (
+                    <button
+                      type="button"
+                      onClick={() => setTaskCreateTrigger((n) => n + 1)}
+                      className="bg-[#ee4412] hover:bg-[#d63a0b] transition-colors shadow-xs shadow-[#ee4412]/20 inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add Task
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {activeProject ? (
+                <div className="rounded-3xl bg-white border border-[#e8e0d4] p-3 sm:p-4 shadow-2xs min-w-0">
+                  <ProjectBoard
+                    projectId={activeProject.id}
+                    projectTitle={activeProject.title}
+                    clientUid={activeClient.uid}
+                    role="admin"
+                    currentUserUid={auth?.currentUser?.uid || "admin"}
+                    currentUserName={
+                      auth?.currentUser?.displayName || "Antech Team"
+                    }
+                    compact
+                    createTrigger={taskCreateTrigger}
+                    columnHeightClass="min-h-[calc(100vh-175px)]"
+                  />
+                </div>
+              ) : (
+                <div className="rounded-3xl bg-white border border-[#e8e0d4] p-12 text-center">
+                  <p className="text-sm font-semibold text-[#14110f]">
+                    No projects assigned to {activeClient.name} yet
+                  </p>
                   <button
                     type="button"
                     onClick={openAddProjectModal}
-                    className="btn-iris inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+                    className="bg-[#ee4412] hover:bg-[#d63a0b] mt-4 inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-white cursor-pointer"
                   >
                     <FolderPlus className="w-3.5 h-3.5" />
-                    Add Project
+                    Assign First Project
                   </button>
                 </div>
+              )}
+            </div>
+          );
+        })()
+      ) : (
+        /* ───────── MODE 3: 2-SECTION CLIENT DETAILS (Left: Company Profile | Right: Tabbed Workspace) ───────── */
+        (() => {
+          const activeProject =
+            activeProjects.find((p) => p.id === selectedProjectId) ??
+            activeProjects[0] ??
+            null;
+          const activeDetailTab =
+            projectView === "board" ? "details" : projectView;
 
-                {activeProjects.length === 0 ? (
-                  <div className="rounded-3xl bg-white border border-[#e8e8ed] p-8 text-center">
-                    <p className="text-xs text-[#6e6e73]">
-                      No projects assigned to {activeClient.name} yet.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-3.5">
-                    {activeProjects.map((project) => (
-                      <div
-                        key={project.id}
-                        className="rounded-3xl bg-white border border-[#e8e8ed] p-5 space-y-4 shadow-2xs"
+          const doneMilestones = activeProject
+            ? activeProject.milestones.filter((m) => m.done).length
+            : 0;
+          const totalMilestones = activeProject
+            ? activeProject.milestones.length
+            : 0;
+
+          const DETAIL_TABS = [
+            {
+              id: "details" as const,
+              label: "Overview",
+              icon: CheckCircle2,
+              meta:
+                totalMilestones > 0
+                  ? `${doneMilestones}/${totalMilestones}`
+                  : undefined,
+            },
+            {
+              id: "files" as const,
+              label: "Documents",
+              icon: FileText,
+            },
+            {
+              id: "chat" as const,
+              label: "Chat",
+              icon: MessageSquare,
+              badge:
+                activeProject && activeDetailTab !== "chat"
+                  ? unreadByProject[activeProject.id] || 0
+                  : 0,
+            },
+            {
+              id: "billing" as const,
+              label: "Invoices",
+              icon: Receipt,
+            },
+          ];
+
+          return (
+            <div className="space-y-3.5 min-w-0">
+              {/* Top Navigation Breadcrumb Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={backToClientsList}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#e8e0d4] bg-white hover:bg-[#f3ede4] px-3.5 py-1.5 text-xs font-semibold text-[#14110f] transition-colors cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  Back to Clients
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openClientMode(activeClient.uid, "board")}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#14110f] hover:bg-[#ee4412] px-4 py-1.5 text-xs font-semibold text-white transition-colors cursor-pointer shadow-xs"
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  View Task Board
+                </button>
+              </div>
+
+              {resetMessage && (
+                <p className="text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2">
+                  {resetMessage}
+                </p>
+              )}
+
+              {logoError && (
+                <p className="text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2">
+                  {logoError}
+                </p>
+              )}
+
+              {/* ───────── 2-SECTION SPLIT GRID ───────── */}
+              <div className="grid lg:grid-cols-12 gap-4 items-start min-w-0">
+                {/* LEFT SECTION: COMPANY PROFILE CARD */}
+                <aside className="lg:col-span-4 xl:col-span-3 lg:sticky lg:top-20 rounded-3xl bg-white border border-[#e8e0d4] overflow-hidden shadow-[0_14px_38px_-24px_rgba(20,17,15,0.22)]">
+                  {/* Dark Studio Cover Header (Compact) */}
+                  <div className="relative h-16 bg-[#14110f] overflow-hidden">
+                    <div className="bg-grid-dark absolute inset-0 opacity-60" />
+                    <div className="absolute -top-6 -right-6 h-20 w-20 rounded-full bg-[#ee4412]/40 blur-2xl" />
+
+                    <div className="relative z-10 flex items-center justify-between px-3.5 pt-3">
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase backdrop-blur-sm ${
+                          activeClient.status === "active"
+                            ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/30"
+                            : "bg-white/15 text-white/80 border border-white/20"
+                        }`}
                       >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            activeClient.status === "active"
+                              ? "bg-emerald-400"
+                              : "bg-white/60"
+                          }`}
+                        />
+                        {activeClient.status}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => openEditProfileDrawer(activeClient)}
+                        title="Edit company profile"
+                        aria-label="Edit company profile"
+                        className="rounded-full bg-white/12 hover:bg-white/25 border border-white/15 p-1.5 text-white transition-colors cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Profile Body (Compact — All Actions Above Fold) */}
+                  <div className="px-4 pb-4">
+                    {/* Overlapping Editable Company Logo + Status Selector */}
+                    <div className="flex items-end justify-between gap-2 -mt-7 relative z-10">
+                      <div className="rounded-2xl ring-4 ring-white shadow-sm">
+                        <ClientLogoAvatar
+                          clientUid={activeClient.uid}
+                          name={activeClient.company || activeClient.name}
+                          logoKey={activeClient.logoKey}
+                          logoUrl={activeClient.logoUrl}
+                          sizeClass="h-14 w-14"
+                          editable
+                          onError={(msg) => {
+                            setLogoError(msg);
+                            setTimeout(() => setLogoError(""), 5000);
+                          }}
+                        />
+                      </div>
+
+                      <div className="relative mb-0.5">
+                        <select
+                          aria-label="Account status"
+                          value={activeClient.status}
+                          onChange={(e) =>
+                            handleClientStatus(
+                              activeClient.uid,
+                              e.target.value as ClientStatus
+                            )
+                          }
+                          className="appearance-none rounded-full border border-[#e8e0d4] bg-[#fbf8f3] pl-2.5 pr-6 py-1 text-[10.5px] font-semibold text-[#14110f] cursor-pointer focus:border-[#ee4412] focus:outline-none"
+                        >
+                          <option value="active">Active</option>
+                          <option value="paused">Paused</option>
+                          <option value="archived">Archived</option>
+                        </select>
+                        <ChevronDown className="pointer-events-none w-3 h-3 text-[#6b635b] absolute right-2 top-1/2 -translate-y-1/2" />
+                      </div>
+                    </div>
+
+                    <div className="mt-3">
+                      <h3 className="text-lg font-extrabold tracking-tight text-[#14110f] leading-tight truncate">
+                        {activeClient.company || activeClient.name}
+                      </h3>
+                      <p className="text-xs text-[#6b635b] mt-0.5">
+                        {activeClient.company
+                          ? activeClient.name
+                          : "Primary Contact"}
+                        {activeClient.city ? ` · ${activeClient.city}` : ""}
+                      </p>
+                    </div>
+
+                    {/* Clean Compact Pill Stats */}
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#f3ede4] px-2.5 py-1 text-[#14110f]">
+                        <Briefcase className="w-3 h-3 text-[#6b635b]" />
+                        {activeProjects.length}{" "}
+                        {activeProjects.length === 1 ? "Project" : "Projects"}
+                      </span>
+                      {totalMilestones > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#ffece4] px-2.5 py-1 text-[#c73509]">
+                          <CheckCircle2 className="w-3 h-3" />
+                          {doneMilestones}/{totalMilestones} Done
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Contact Info Rows */}
+                    <div className="mt-3.5 space-y-2 pt-3.5 border-t border-[#f0e9df] text-xs">
+                      <a
+                        href={`mailto:${activeClient.email}`}
+                        className="flex items-center gap-2.5 text-[#3f3934] hover:text-[#ee4412] transition-colors min-w-0"
+                      >
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#f3ede4] text-[#6b635b]">
+                          <Mail className="w-3.5 h-3.5" />
+                        </span>
+                        <span className="truncate font-medium">
+                          {activeClient.email}
+                        </span>
+                      </a>
+
+                      {activeClient.phone && (
+                        <a
+                          href={`tel:${activeClient.phone}`}
+                          className="flex items-center gap-2.5 text-[#3f3934] hover:text-[#ee4412] transition-colors"
+                        >
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#f3ede4] text-[#6b635b]">
+                            <Phone className="w-3.5 h-3.5" />
+                          </span>
+                          <span className="font-medium">
+                            {activeClient.phone}
+                          </span>
+                        </a>
+                      )}
+
+                      {activeClient.city && (
+                        <div className="flex items-center gap-2.5 text-[#3f3934]">
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#ffece4] text-[#ee4412]">
+                            <MapPin className="w-3.5 h-3.5" />
+                          </span>
+                          <span className="font-medium">
+                            {activeClient.city}
+                          </span>
+                        </div>
+                      )}
+
+                      <a
+                        href="/client"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-2.5 text-[#3f3934] hover:text-[#ee4412] transition-colors"
+                      >
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#f3ede4] text-[#6b635b]">
+                          <Globe className="w-3.5 h-3.5" />
+                        </span>
+                        <span className="font-medium inline-flex items-center gap-1">
+                          Client Portal
+                          <ExternalLink className="w-3 h-3 text-[#9a9189]" />
+                        </span>
+                      </a>
+                    </div>
+
+                    {/* Compact Action Buttons Grid (All Visible Above Fold) */}
+                    <div className="mt-4 pt-3.5 border-t border-[#f0e9df] space-y-2">
+                      <div
+                        className={`grid gap-2 ${
+                          activeClient.phone ? "grid-cols-2" : "grid-cols-1"
+                        }`}
+                      >
+                        {activeClient.phone && (
+                          <a
+                            href={buildWhatsAppLink(
+                              activeClient.phone,
+                              `Hi ${activeClient.name}, you can track your project updates anytime at ${getPortalUrl()} using your registered email (${activeClient.email}).`
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#14110f] hover:bg-[#2a2420] py-2 text-[11.5px] font-semibold text-white transition-colors"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5 text-emerald-400" />
+                            WhatsApp
+                          </a>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={resetting}
+                          onClick={() =>
+                            handleSendPasswordReset(activeClient.email)
+                          }
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#e8e0d4] bg-[#fbf8f3] hover:bg-[#f3ede4] py-2 text-[11.5px] font-semibold text-[#14110f] transition-colors cursor-pointer disabled:opacity-60"
+                        >
+                          {resetting ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <KeyRound className="w-3.5 h-3.5 text-[#ee4412]" />
+                          )}
+                          Reset Pass
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteClient(activeClient)}
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl py-1.5 text-[11px] font-medium text-[#9a9189] hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        Remove Client
+                      </button>
+                    </div>
+                  </div>
+                </aside>
+
+                {/* RIGHT SECTION: TABBED PROJECT & DOCUMENTS WORKSPACE */}
+                <section className="lg:col-span-8 xl:col-span-9 min-w-0">
+                  {activeProjects.length === 0 ? (
+                    <div className="rounded-3xl bg-white border border-[#e8e0d4] p-14 text-center shadow-2xs">
+                      <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#ffece4] text-[#ee4412]">
+                        <FolderPlus className="w-6 h-6" />
+                      </span>
+                      <p className="mt-4 text-base font-bold text-[#14110f]">
+                        No projects assigned yet
+                      </p>
+                      <p className="mt-1 text-xs text-[#6b635b] max-w-sm mx-auto">
+                        Assign a project to unlock milestones, shared documents
+                        vault, live chat, and the sprint board for{" "}
+                        {activeClient.company || activeClient.name}.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={openAddProjectModal}
+                        className="bg-[#ee4412] hover:bg-[#d63a0b] mt-5 inline-flex items-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-semibold text-white cursor-pointer shadow-sm shadow-[#ee4412]/20"
+                      >
+                        <FolderPlus className="w-3.5 h-3.5" />
+                        Assign First Project
+                      </button>
+                    </div>
+                  ) : (
+                    activeProject && (
+                      <div className="rounded-3xl bg-white border border-[#e8e0d4] p-5 sm:p-6 space-y-5 min-w-0 shadow-[0_14px_38px_-24px_rgba(20,17,15,0.18)]">
+                        {/* Project Title & Controls Row */}
                         <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <h5 className="text-base font-bold text-[#1d1d1f]">
-                                {project.title}
-                              </h5>
-                              <span
-                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                                  PROJECT_STATUS_META[project.status]?.className
-                                }`}
-                              >
-                                {PROJECT_STATUS_META[project.status]?.label}
-                              </span>
-                            </div>
-                            <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-[#6e6e73]">
-                              <span>{project.serviceType}</span>
-                              {project.targetDate && (
-                                <span className="inline-flex items-center gap-1">
-                                  <Calendar className="w-3 h-3" />
-                                  Target: {project.targetDate}
-                                </span>
-                              )}
-                              {project.liveUrl && (
-                                <a
-                                  href={project.liveUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 text-[#0071e3] font-medium hover:underline"
+                          <div className="space-y-2 min-w-0">
+                            {activeProjects.length > 1 ? (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {activeProjects.map((p) => (
+                                  <button
+                                    key={p.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedProjectId(p.id);
+                                      onViewStateChange?.({
+                                        clientUid: activeClient.uid,
+                                        projectId: p.id,
+                                        view: activeDetailTab,
+                                      });
+                                    }}
+                                    className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                                      p.id === activeProject.id
+                                        ? "bg-[#14110f] text-white"
+                                        : "bg-[#f3ede4] text-[#6b635b] hover:text-[#14110f]"
+                                    }`}
+                                  >
+                                    {p.title}
+                                  </button>
+                                ))}
+                                <button
+                                  type="button"
+                                  onClick={openAddProjectModal}
+                                  className="inline-flex items-center gap-1 rounded-full border border-dashed border-[#d5cbc0] hover:border-[#ee4412] px-2.5 py-1 text-[11px] font-semibold text-[#6b635b] hover:text-[#ee4412] cursor-pointer"
                                 >
-                                  Live / Staging
-                                  <ExternalLink className="w-3 h-3" />
-                                </a>
-                              )}
-                            </div>
+                                  <Plus className="w-3 h-3" />
+                                  New
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-2.5">
+                                <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#14110f]">
+                                  {activeProject.title}
+                                </h2>
+                                <button
+                                  type="button"
+                                  onClick={openAddProjectModal}
+                                  className="inline-flex items-center gap-1 rounded-full border border-dashed border-[#d5cbc0] hover:border-[#ee4412] px-2.5 py-0.5 text-[11px] font-semibold text-[#6b635b] hover:text-[#ee4412] cursor-pointer"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                  New Project
+                                </button>
+                              </div>
+                            )}
                           </div>
 
-                          <div className="flex items-center gap-1.5">
-                            <select
-                              aria-label="Project status"
-                              value={project.status}
-                              onChange={(e) =>
-                                handleProjectStatus(
-                                  project.id,
-                                  e.target.value as ClientProjectStatus
-                                )
-                              }
-                              className="rounded-full border border-[#e8e8ed] bg-[#f5f5f7] px-3 py-1 text-[11px] font-semibold text-[#1d1d1f] cursor-pointer"
-                            >
-                              {ALL_PROJECT_STATUSES.map((st) => (
-                                <option key={st} value={st}>
-                                  {PROJECT_STATUS_META[st].label}
-                                </option>
-                              ))}
-                            </select>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <div className="relative">
+                              <select
+                                aria-label="Project status"
+                                value={activeProject.status}
+                                onChange={(e) =>
+                                  handleProjectStatus(
+                                    activeProject.id,
+                                    e.target.value as ClientProjectStatus
+                                  )
+                                }
+                                className="appearance-none rounded-full border border-[#e8e0d4] bg-[#fbf8f3] pl-3.5 pr-8 py-1.5 text-xs font-semibold text-[#14110f] cursor-pointer focus:border-[#ee4412] focus:outline-none"
+                              >
+                                {ALL_PROJECT_STATUSES.map((st) => (
+                                  <option key={st} value={st}>
+                                    {PROJECT_STATUS_META[st].label}
+                                  </option>
+                                ))}
+                              </select>
+                              <ChevronDown className="pointer-events-none w-3.5 h-3.5 text-[#6b635b] absolute right-2.5 top-1/2 -translate-y-1/2" />
+                            </div>
+
                             <button
                               type="button"
-                              onClick={() => openEditProjectModal(project)}
+                              onClick={() =>
+                                openEditProjectModal(activeProject)
+                              }
                               aria-label="Edit project"
-                              className="rounded-full p-1.5 border border-[#e8e8ed] text-[#6e6e73] hover:text-[#1d1d1f] cursor-pointer"
+                              className="rounded-full p-2 border border-[#e8e0d4] text-[#6b635b] hover:text-[#14110f] hover:bg-[#f3ede4] transition-colors cursor-pointer"
                             >
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleDeleteProject(project.id)}
+                              onClick={() =>
+                                handleDeleteProject(activeProject.id)
+                              }
                               aria-label="Delete project"
-                              className="rounded-full p-1.5 border border-[#e8e8ed] text-[#6e6e73] hover:text-rose-600 cursor-pointer"
+                              className="rounded-full p-2 border border-[#e8e0d4] text-[#6b635b] hover:text-rose-600 hover:border-rose-200 transition-colors cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>
 
-                        {project.summary && (
-                          <p className="text-xs text-[#424245] leading-relaxed">
-                            {project.summary}
-                          </p>
-                        )}
-
-                        {/* Progress Slider */}
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="font-semibold text-[#6e6e73]">
-                              Progress
-                            </span>
-                            <span className="font-bold text-[#1d1d1f]">
-                              {project.progress}%
-                            </span>
-                          </div>
-                          <input
-                            type="range"
-                            min={0}
-                            max={100}
-                            step={5}
-                            value={project.progress}
-                            onChange={(e) =>
-                              handleProjectProgress(
-                                project.id,
-                                Number(e.target.value)
-                              )
-                            }
-                            className="w-full accent-[#0071e3] cursor-pointer"
-                          />
-                        </div>
-
-                        {/* Milestones Checklist */}
-                        {project.milestones.length > 0 && (
-                          <div className="pt-2 border-t border-[#f0f0f2]">
-                            <div className="text-[11px] font-bold uppercase tracking-wider text-[#86868b] mb-2">
-                              Milestones
-                            </div>
-                            <div className="grid sm:grid-cols-2 gap-1.5">
-                              {project.milestones.map((m) => (
+                        {/* Animated Tab Bar */}
+                        <div className="border-b border-[#efe9df] pb-3.5">
+                          <div className="inline-flex flex-wrap items-center gap-1 rounded-2xl bg-[#f3ede4] p-1 border border-[#e8e0d4]">
+                            {DETAIL_TABS.map((tab) => {
+                              const Icon = tab.icon;
+                              const isActive = activeDetailTab === tab.id;
+                              const badge = "badge" in tab ? tab.badge ?? 0 : 0;
+                              const meta = "meta" in tab ? tab.meta : undefined;
+                              return (
                                 <button
-                                  key={m.id}
+                                  key={tab.id}
                                   type="button"
-                                  onClick={() =>
-                                    handleToggleMilestone(project, m.id)
-                                  }
-                                  className="flex items-center gap-2 rounded-xl bg-[#f5f5f7] hover:bg-[#e8e8ed] px-3 py-2 text-left text-xs transition-colors cursor-pointer"
+                                  onClick={() => switchView(tab.id)}
+                                  className={`relative inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                    isActive
+                                      ? "text-white"
+                                      : "text-[#6b635b] hover:text-[#14110f]"
+                                  }`}
                                 >
-                                  {m.done ? (
-                                    <CheckSquare className="w-4 h-4 text-[#0071e3] shrink-0" />
-                                  ) : (
-                                    <Square className="w-4 h-4 text-[#86868b] shrink-0" />
+                                  {isActive && (
+                                    <motion.span
+                                      layoutId="clientDetailsTabPill"
+                                      transition={{
+                                        type: "spring",
+                                        stiffness: 440,
+                                        damping: 34,
+                                      }}
+                                      className="absolute inset-0 rounded-xl bg-[#14110f] shadow-xs"
+                                    />
                                   )}
-                                  <span
-                                    className={
-                                      m.done
-                                        ? "line-through text-[#6e6e73]"
-                                        : "font-medium text-[#1d1d1f]"
-                                    }
-                                  >
-                                    {m.title}
+                                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                                    <Icon
+                                      className="w-3.5 h-3.5"
+                                      aria-hidden="true"
+                                    />
+                                    {tab.label}
+                                    {meta && (
+                                      <span
+                                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                                          isActive
+                                            ? "bg-white/18 text-white"
+                                            : "bg-white text-[#6b635b]"
+                                        }`}
+                                      >
+                                        {meta}
+                                      </span>
+                                    )}
+                                    {badge > 0 && (
+                                      <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#ee4412] px-1 text-[9.5px] font-bold text-white leading-none">
+                                        {badge > 9 ? "9+" : badge}
+                                      </span>
+                                    )}
                                   </span>
                                 </button>
-                              ))}
-                            </div>
+                              );
+                            })}
                           </div>
-                        )}
+                        </div>
+
+                        {/* Animated Tab Content */}
+                        <AnimatePresence mode="wait">
+                          {activeDetailTab === "files" ? (
+                            <motion.div
+                              key={`detail-files-${activeProject.id}`}
+                              initial={{ opacity: 0, y: 6 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: -4 }}
+                              transition={{ duration: 0.18 }}
+                            >
+                              <ProjectFilesPanel
+                                projectId={activeProject.id}
+                                clientUid={activeClient.uid}
+                                role="admin"
+                                currentUserUid={
+                                  auth?.currentUser?.uid || "admin"
+                                }
+                                currentUserName={
+                                  auth?.currentUser?.displayName ||
+                                  "Antech Team"
+                                }
+                              />
+                            </motion.div>
+                          ) : activeDetailTab === "billing" ? (
+                            <motion.div
+                              key={`detail-billing-${activeProject.id}`}
+                              initial={{ opacity: 0, y: 6 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: -4 }}
+                              transition={{ duration: 0.18 }}
+                            >
+                              <BillingPanel
+                                client={activeClient}
+                                project={activeProject}
+                              />
+                            </motion.div>
+                          ) : activeDetailTab === "chat" ? (
+                            <motion.div
+                              key={`detail-chat-${activeProject.id}`}
+                              initial={{ opacity: 0, y: 6 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: -4 }}
+                              transition={{ duration: 0.18 }}
+                            >
+                              <ProjectChatPanel
+                                projectId={activeProject.id}
+                                clientUid={activeClient.uid}
+                                role="admin"
+                                currentUserUid={
+                                  auth?.currentUser?.uid || "admin"
+                                }
+                                currentUserName={
+                                  auth?.currentUser?.displayName ||
+                                  "Antech Team"
+                                }
+                                heightClass="h-[calc(100vh-300px)] min-h-[420px]"
+                              />
+                            </motion.div>
+                          ) : (
+                            <motion.div
+                              key={`detail-overview-${activeProject.id}`}
+                              initial={{ opacity: 0, y: 6 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: -4 }}
+                              transition={{ duration: 0.18 }}
+                              className="space-y-5"
+                            >
+                              {/* Sleek 3-Column Bento Info Row */}
+                              <div className="grid sm:grid-cols-3 gap-3">
+                                <div className="rounded-2xl bg-[#fbf8f3] border border-[#ece4d8] p-4 flex items-center gap-3">
+                                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white border border-[#e8e0d4] text-[#14110f]">
+                                    <Briefcase className="w-4 h-4" />
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#9a9189]">
+                                      Service
+                                    </div>
+                                    <div className="text-sm font-bold text-[#14110f] truncate">
+                                      {activeProject.serviceType}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openEditProjectModal(activeProject)
+                                  }
+                                  className="text-left rounded-2xl bg-[#fbf8f3] hover:bg-[#f3ede4] border border-[#ece4d8] p-4 flex items-center gap-3 transition-colors cursor-pointer"
+                                >
+                                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white border border-[#e8e0d4] text-[#ee4412]">
+                                    <Calendar className="w-4 h-4" />
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#9a9189]">
+                                      Target Launch
+                                    </div>
+                                    <div
+                                      className={`text-sm font-bold truncate ${
+                                        activeProject.targetDate
+                                          ? "text-[#14110f]"
+                                          : "text-[#ee4412]"
+                                      }`}
+                                    >
+                                      {activeProject.targetDate || "Set date →"}
+                                    </div>
+                                  </div>
+                                </button>
+
+                                {activeProject.liveUrl ? (
+                                  <a
+                                    href={activeProject.liveUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="rounded-2xl bg-[#fbf8f3] hover:bg-[#f3ede4] border border-[#ece4d8] p-4 flex items-center gap-3 transition-colors"
+                                  >
+                                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white border border-[#e8e0d4] text-emerald-600">
+                                      <Globe className="w-4 h-4" />
+                                    </span>
+                                    <div className="min-w-0">
+                                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#9a9189]">
+                                        Staging / Live
+                                      </div>
+                                      <div className="text-sm font-bold text-[#ee4412] inline-flex items-center gap-1 truncate">
+                                        Open Link
+                                        <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                                      </div>
+                                    </div>
+                                  </a>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openEditProjectModal(activeProject)
+                                    }
+                                    className="text-left rounded-2xl bg-[#fbf8f3] hover:bg-[#f3ede4] border border-[#ece4d8] p-4 flex items-center gap-3 transition-colors cursor-pointer"
+                                  >
+                                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white border border-[#e8e0d4] text-[#6b635b]">
+                                      <Globe className="w-4 h-4" />
+                                    </span>
+                                    <div className="min-w-0">
+                                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#9a9189]">
+                                        Staging / Live
+                                      </div>
+                                      <div className="text-sm font-bold text-[#ee4412]">
+                                        Add link →
+                                      </div>
+                                    </div>
+                                  </button>
+                                )}
+                              </div>
+
+                              {/* Scope Summary */}
+                              {activeProject.summary && (
+                                <div className="rounded-2xl border border-[#ece4d8] bg-[#fbf8f3]/50 px-4 py-3.5">
+                                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#9a9189] mb-1">
+                                    Scope Summary
+                                  </div>
+                                  <p className="text-sm text-[#3f3934] leading-relaxed">
+                                    {activeProject.summary}
+                                  </p>
+                                </div>
+                              )}
+
+                              {/* Sleek Numbered Milestones Grid */}
+                              {activeProject.milestones.length > 0 && (
+                                <div>
+                                  <div className="flex items-center justify-between mb-2.5">
+                                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#9a9189]">
+                                      Project Milestones
+                                    </span>
+                                    <span className="text-xs font-semibold text-[#6b635b]">
+                                      {doneMilestones} / {totalMilestones}{" "}
+                                      completed
+                                    </span>
+                                  </div>
+                                  <div className="grid sm:grid-cols-2 gap-2.5">
+                                    {activeProject.milestones.map((m, idx) => (
+                                      <button
+                                        key={m.id}
+                                        type="button"
+                                        onClick={() =>
+                                          handleToggleMilestone(
+                                            activeProject,
+                                            m.id
+                                          )
+                                        }
+                                        className={`group flex items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-left transition-all cursor-pointer ${
+                                          m.done
+                                            ? "bg-emerald-50/75 border-emerald-200 text-emerald-900"
+                                            : "bg-white border-[#e8e0d4] hover:border-[#ee4412]/50 hover:shadow-[0_8px_20px_-14px_rgba(238,68,18,0.35)] text-[#14110f]"
+                                        }`}
+                                      >
+                                        <span className="flex items-center gap-3 min-w-0">
+                                          <span
+                                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-[11px] font-bold transition-colors ${
+                                              m.done
+                                                ? "bg-emerald-600 text-white"
+                                                : "bg-[#f3ede4] text-[#6b635b] group-hover:bg-[#ffece4] group-hover:text-[#ee4412]"
+                                            }`}
+                                          >
+                                            {m.done ? (
+                                              <Check className="w-3.5 h-3.5" />
+                                            ) : (
+                                              String(idx + 1).padStart(2, "0")
+                                            )}
+                                          </span>
+                                          <span
+                                            className={`text-[13px] font-bold truncate ${
+                                              m.done
+                                                ? "line-through opacity-75"
+                                                : ""
+                                            }`}
+                                          >
+                                            {m.title}
+                                          </span>
+                                        </span>
+
+                                        <span
+                                          className={`text-[10.5px] font-semibold shrink-0 ${
+                                            m.done
+                                              ? "text-emerald-700"
+                                              : "text-[#9a9189] group-hover:text-[#ee4412]"
+                                          }`}
+                                        >
+                                          {m.done ? "Done" : "Mark done"}
+                                        </span>
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Quick Workspace Shortcuts */}
+                              <div className="grid sm:grid-cols-3 gap-2.5 pt-2 border-t border-[#f0e9df]">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openClientMode(activeClient.uid, "board")
+                                  }
+                                  className="group rounded-2xl bg-[#14110f] hover:bg-[#ee4412] text-white px-4 py-3 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                                >
+                                  <span className="flex items-center gap-2 text-xs font-semibold">
+                                    <LayoutGrid className="w-4 h-4 text-[#d4ff3a] group-hover:text-white" />
+                                    Task Board
+                                  </span>
+                                  <ArrowUpRight className="w-4 h-4 opacity-70 group-hover:opacity-100" />
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => switchView("files")}
+                                  className="group rounded-2xl bg-[#fbf8f3] hover:bg-[#f3ede4] border border-[#e8e0d4] text-[#14110f] px-4 py-3 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                                >
+                                  <span className="flex items-center gap-2 text-xs font-semibold">
+                                    <FileText className="w-4 h-4 text-[#ee4412]" />
+                                    Documents Vault
+                                  </span>
+                                  <ArrowUpRight className="w-4 h-4 text-[#9a9189] group-hover:text-[#14110f]" />
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => switchView("chat")}
+                                  className="group rounded-2xl bg-[#fbf8f3] hover:bg-[#f3ede4] border border-[#e8e0d4] text-[#14110f] px-4 py-3 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                                >
+                                  <span className="flex items-center gap-2 text-xs font-semibold">
+                                    <MessageSquare className="w-4 h-4 text-[#ee4412]" />
+                                    Project Chat
+                                    {(unreadByProject[activeProject.id] || 0) >
+                                      0 && (
+                                      <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#ee4412] px-1 text-[9.5px] font-bold text-white leading-none">
+                                        {unreadByProject[activeProject.id]}
+                                      </span>
+                                    )}
+                                  </span>
+                                  <ArrowUpRight className="w-4 h-4 text-[#9a9189] group-hover:text-[#14110f]" />
+                                </button>
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
                       </div>
-                    ))}
-                  </div>
-                )}
+                    )
+                  )}
+                </section>
               </div>
             </div>
-          )}
-        </div>
+          );
+        })()
       )}
 
-      {/* Modal 1: Create New Client + Login Credentials */}
-      {clientModalOpen && (
-        <div
-          onClick={() => setClientModalOpen(false)}
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs p-4 flex items-center justify-center overflow-y-auto"
+      {/* Drawer 1: Create New Client + Login Credentials */}
+      <SideDrawer
+        open={clientModalOpen}
+        onClose={() => setClientModalOpen(false)}
+        title="Create Client & Login Credentials"
+        subtitle="Provisions a live client portal login without signing you out."
+        widthClass="max-w-lg"
+        footer={
+          <div className="flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setClientModalOpen(false)}
+              className="rounded-full border border-[#e8e0d4] bg-white hover:bg-[#f3ede4] px-5 py-2.5 text-xs font-semibold text-[#6b635b] hover:text-[#14110f] transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="create-client-form"
+              disabled={creatingClient}
+              className="bg-[#ee4412] hover:bg-[#d63a0b] transition-colors shadow-sm shadow-[#ee4412]/20 inline-flex items-center gap-1.5 rounded-full px-6 py-2.5 text-xs font-semibold text-white disabled:opacity-60 cursor-pointer"
+            >
+              {creatingClient && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              )}
+              Create Client &amp; Creds
+            </button>
+          </div>
+        }
+      >
+        <form
+          id="create-client-form"
+          onSubmit={handleCreateClient}
+          className="space-y-4"
         >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-[28px] bg-white border border-[#e8e8ed] p-6 shadow-2xl my-8"
-          >
-            <div className="flex items-center justify-between border-b border-[#f0f0f2] pb-3.5">
-              <div>
-                <h3 className="text-base font-bold text-[#1d1d1f]">
-                  Create Client &amp; Login Credentials
-                </h3>
-                <p className="text-xs text-[#6e6e73]">
-                  Provisions a real Firebase login for{" "}
-                  <span className="font-mono">/client</span> without signing you out.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setClientModalOpen(false)}
-                className="rounded-full p-1.5 border border-[#e8e8ed] text-[#6e6e73] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+          <div className="grid sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="block text-xs font-medium text-[#6b635b] mb-1.5">
+                Client Name *
+              </label>
+              <input
+                required
+                value={cName}
+                onChange={(e) => setCName(e.target.value)}
+                placeholder="Rahul Sharma"
+                className="w-full rounded-xl border border-[#e8e0d4] bg-[#f3ede4] px-3.5 py-2.5 text-sm text-[#14110f] placeholder:text-[#9a9189] focus:bg-white focus:border-[#ee4412] focus:outline-none focus:ring-2 focus:ring-[#ee4412]/15 transition-colors"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#6b635b] mb-1.5">
+                Company / Brand
+              </label>
+              <input
+                value={cCompany}
+                onChange={(e) => setCCompany(e.target.value)}
+                placeholder="Apex Logistics"
+                className="w-full rounded-xl border border-[#e8e0d4] bg-[#f3ede4] px-3.5 py-2.5 text-sm text-[#14110f] placeholder:text-[#9a9189] focus:bg-white focus:border-[#ee4412] focus:outline-none focus:ring-2 focus:ring-[#ee4412]/15 transition-colors"
+              />
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="block text-xs font-medium text-[#6b635b] mb-1.5">
+                Phone / WhatsApp
+              </label>
+              <input
+                type="tel"
+                value={cPhone}
+                onChange={(e) => setCPhone(e.target.value)}
+                placeholder="+91 98XXX XXXXX"
+                className="w-full rounded-xl border border-[#e8e0d4] bg-[#f3ede4] px-3.5 py-2.5 text-sm text-[#14110f] placeholder:text-[#9a9189] focus:bg-white focus:border-[#ee4412] focus:outline-none focus:ring-2 focus:ring-[#ee4412]/15 transition-colors"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#6b635b] mb-1.5">
+                City
+              </label>
+              <input
+                value={cCity}
+                onChange={(e) => setCCity(e.target.value)}
+                placeholder="Nagpur, Pune..."
+                className="w-full rounded-xl border border-[#e8e0d4] bg-[#f3ede4] px-3.5 py-2.5 text-sm text-[#14110f] placeholder:text-[#9a9189] focus:bg-white focus:border-[#ee4412] focus:outline-none focus:ring-2 focus:ring-[#ee4412]/15 transition-colors"
+              />
+            </div>
+          </div>
+
+          {/* Login Credentials Block */}
+          <div className="rounded-2xl bg-[#fbf8f3] border border-[#e8e0d4] p-4 space-y-3.5">
+            <div className="text-xs font-bold text-[#14110f] flex items-center gap-1.5">
+              <KeyRound className="w-3.5 h-3.5 text-[#ee4412]" />
+              Client Portal Login Credentials
             </div>
 
-            <form onSubmit={handleCreateClient} className="mt-4 space-y-3.5">
-              <div className="grid sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-[#6e6e73] mb-1">
-                    Client Name *
-                  </label>
+            <div>
+              <label className="block text-xs font-medium text-[#6b635b] mb-1.5">
+                Login Email *
+              </label>
+              <input
+                required
+                type="email"
+                value={cEmail}
+                onChange={(e) => setCEmail(e.target.value)}
+                placeholder="client@company.com"
+                className="w-full rounded-xl border border-[#e8e0d4] bg-white px-3.5 py-2.5 text-sm text-[#14110f] placeholder:text-[#9a9189] focus:border-[#ee4412] focus:outline-none focus:ring-2 focus:ring-[#ee4412]/15 transition-colors"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#6b635b] mb-1.5">
+                Initial Password *
+              </label>
+              <div className="flex gap-2">
+                <div className="relative flex-1">
                   <input
                     required
-                    value={cName}
-                    onChange={(e) => setCName(e.target.value)}
-                    placeholder="Rahul Sharma"
-                    className="w-full rounded-xl border border-[#e8e8ed] bg-[#f5f5f7] px-3 py-2 text-sm text-[#1d1d1f] focus:bg-white focus:border-[#0071e3] focus:outline-none"
+                    minLength={6}
+                    type={showPass ? "text" : "password"}
+                    value={cPassword}
+                    onChange={(e) => setCPassword(e.target.value)}
+                    className="w-full rounded-xl border border-[#e8e0d4] bg-white pl-3.5 pr-9 py-2.5 text-sm font-mono text-[#14110f] focus:border-[#ee4412] focus:outline-none focus:ring-2 focus:ring-[#ee4412]/15 transition-colors"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowPass((p) => !p)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6b635b] hover:text-[#14110f] cursor-pointer"
+                    aria-label="Toggle password visibility"
+                  >
+                    {showPass ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#6e6e73] mb-1">
-                    Company / Brand
-                  </label>
-                  <input
-                    value={cCompany}
-                    onChange={(e) => setCCompany(e.target.value)}
-                    placeholder="Apex Logistics"
-                    className="w-full rounded-xl border border-[#e8e8ed] bg-[#f5f5f7] px-3 py-2 text-sm text-[#1d1d1f] focus:bg-white focus:border-[#0071e3] focus:outline-none"
-                  />
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setCPassword(generateStrongPassword())}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#e8e0d4] bg-white hover:bg-[#f3ede4] px-3.5 py-2.5 text-xs font-semibold text-[#14110f] transition-colors cursor-pointer shrink-0"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Generate
+                </button>
               </div>
+            </div>
+          </div>
 
-              <div className="grid sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-[#6e6e73] mb-1">
-                    Phone / WhatsApp
-                  </label>
-                  <input
-                    type="tel"
-                    value={cPhone}
-                    onChange={(e) => setCPhone(e.target.value)}
-                    placeholder="+91 98XXX XXXXX"
-                    className="w-full rounded-xl border border-[#e8e8ed] bg-[#f5f5f7] px-3 py-2 text-sm text-[#1d1d1f] focus:bg-white focus:border-[#0071e3] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#6e6e73] mb-1">
-                    City
-                  </label>
-                  <input
-                    value={cCity}
-                    onChange={(e) => setCCity(e.target.value)}
-                    placeholder="Nagpur, Pune..."
-                    className="w-full rounded-xl border border-[#e8e8ed] bg-[#f5f5f7] px-3 py-2 text-sm text-[#1d1d1f] focus:bg-white focus:border-[#0071e3] focus:outline-none"
-                  />
-                </div>
+          {/* Optional First Project */}
+          <div className="pt-1 space-y-3">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[#9a9189]">
+              Optional First Project
+            </div>
+            <div className="grid sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-xs font-medium text-[#6b635b] mb-1.5">
+                  Project Title
+                </label>
+                <input
+                  value={firstProjTitle}
+                  onChange={(e) => setFirstProjTitle(e.target.value)}
+                  placeholder="e.g. Custom CRM Dashboard"
+                  className="w-full rounded-xl border border-[#e8e0d4] bg-[#f3ede4] px-3.5 py-2.5 text-sm text-[#14110f] placeholder:text-[#9a9189] focus:bg-white focus:border-[#ee4412] focus:outline-none focus:ring-2 focus:ring-[#ee4412]/15 transition-colors"
+                />
               </div>
-
-              {/* Login Credentials Block */}
-              <div className="rounded-2xl bg-[#f5f5f7] border border-[#e8e8ed] p-4 space-y-3">
-                <div className="text-xs font-bold text-[#1d1d1f] flex items-center gap-1.5">
-                  <KeyRound className="w-3.5 h-3.5 text-[#0071e3]" />
-                  Client Portal Login Credentials
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-[#6e6e73] mb-1">
-                    Login Email *
-                  </label>
-                  <input
-                    required
-                    type="email"
-                    value={cEmail}
-                    onChange={(e) => setCEmail(e.target.value)}
-                    placeholder="client@company.com"
-                    className="w-full rounded-xl border border-[#e8e8ed] bg-white px-3 py-2 text-sm text-[#1d1d1f] focus:border-[#0071e3] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-[#6e6e73] mb-1">
-                    Initial Password *
-                  </label>
-                  <div className="flex gap-2">
-                    <div className="relative flex-1">
-                      <input
-                        required
-                        minLength={6}
-                        type={showPass ? "text" : "password"}
-                        value={cPassword}
-                        onChange={(e) => setCPassword(e.target.value)}
-                        className="w-full rounded-xl border border-[#e8e8ed] bg-white pl-3 pr-9 py-2 text-sm font-mono text-[#1d1d1f] focus:border-[#0071e3] focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPass((p) => !p)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6e6e73] cursor-pointer"
-                        aria-label="Toggle password visibility"
-                      >
-                        {showPass ? (
-                          <EyeOff className="w-4 h-4" />
-                        ) : (
-                          <Eye className="w-4 h-4" />
-                        )}
-                      </button>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setCPassword(generateStrongPassword())}
-                      className="inline-flex items-center gap-1 rounded-xl border border-[#e8e8ed] bg-white hover:bg-[#e8e8ed] px-3 py-2 text-xs font-semibold text-[#1d1d1f] cursor-pointer shrink-0"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      Generate
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Optional First Project */}
-              <div className="grid sm:grid-cols-2 gap-3 pt-1">
-                <div>
-                  <label className="block text-xs font-medium text-[#6e6e73] mb-1">
-                    First Project Title (Optional)
-                  </label>
-                  <input
-                    value={firstProjTitle}
-                    onChange={(e) => setFirstProjTitle(e.target.value)}
-                    placeholder="e.g. Custom CRM Dashboard"
-                    className="w-full rounded-xl border border-[#e8e8ed] bg-[#f5f5f7] px-3 py-2 text-sm text-[#1d1d1f] focus:bg-white focus:border-[#0071e3] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#6e6e73] mb-1">
-                    Service Type
-                  </label>
+              <div>
+                <label className="block text-xs font-medium text-[#6b635b] mb-1.5">
+                  Service Type
+                </label>
+                <div className="relative">
                   <select
                     value={firstProjService}
                     onChange={(e) => setFirstProjService(e.target.value)}
-                    className="w-full rounded-xl border border-[#e8e8ed] bg-[#f5f5f7] px-3 py-2 text-sm text-[#1d1d1f] focus:bg-white focus:border-[#0071e3] focus:outline-none"
+                    className="w-full appearance-none rounded-xl border border-[#e8e0d4] bg-[#f3ede4] pl-3.5 pr-9 py-2.5 text-sm text-[#14110f] focus:bg-white focus:border-[#ee4412] focus:outline-none focus:ring-2 focus:ring-[#ee4412]/15 transition-colors cursor-pointer"
                   >
                     {SERVICE_OPTIONS.map((s) => (
                       <option key={s} value={s}>
@@ -1045,84 +1962,42 @@ export function ClientsPanel({
                       </option>
                     ))}
                   </select>
+                  <ChevronDown
+                    className="pointer-events-none w-4 h-4 text-[#6b635b] absolute right-3 top-1/2 -translate-y-1/2"
+                    aria-hidden="true"
+                  />
                 </div>
               </div>
-
-              {clientError && (
-                <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700">
-                  {clientError}
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#f0f0f2]">
-                <button
-                  type="button"
-                  onClick={() => setClientModalOpen(false)}
-                  className="rounded-full border border-[#e8e8ed] bg-white px-4 py-2 text-xs font-semibold text-[#6e6e73] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={creatingClient}
-                  className="btn-iris inline-flex items-center gap-1.5 rounded-full px-5 py-2 text-xs font-semibold text-white disabled:opacity-60 cursor-pointer"
-                >
-                  {creatingClient && (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  )}
-                  Create Client &amp; Creds
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal 2: One-Time Credentials Copy & Share Sheet */}
-      {createdCreds && (
-        <div
-          onClick={() => setCreatedCreds(null)}
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs p-4 flex items-center justify-center"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-[28px] bg-white border border-[#e8e8ed] p-6 shadow-2xl space-y-4"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800 mb-2">
-                  ● Account Created
-                </span>
-                <h3 className="text-base font-bold text-[#1d1d1f]">
-                  Share Login With {createdCreds.name}
-                </h3>
-                <p className="text-xs text-[#6e6e73] mt-0.5">
-                  Copy or send these credentials now — for security, passwords are
-                  not stored in the database.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCreatedCreds(null)}
-                className="rounded-full p-1.5 border border-[#e8e8ed] text-[#6e6e73] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
+          </div>
 
-            <pre className="rounded-2xl bg-[#1d1d1f] text-white/95 p-4 text-xs font-mono whitespace-pre-wrap leading-relaxed">
-              {formatCredentialsText(
-                createdCreds.name,
-                createdCreds.email,
-                createdCreds.password
-              )}
-            </pre>
+          {clientError && (
+            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+              {clientError}
+            </div>
+          )}
+        </form>
+      </SideDrawer>
 
-            <div className="flex flex-wrap gap-2">
+      {/* Drawer 2: One-Time Credentials Copy & Share Sheet */}
+      <SideDrawer
+        open={Boolean(createdCreds)}
+        onClose={() => setCreatedCreds(null)}
+        title={createdCreds ? `Share Login With ${createdCreds.name}` : "Share Login"}
+        subtitle="Copy or send these credentials now — for security, passwords are never stored in plain text."
+        badge={
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
+            ● Account Created
+          </span>
+        }
+        widthClass="max-w-md"
+        footer={
+          createdCreds ? (
+            <div className="flex flex-wrap gap-2.5">
               <button
                 type="button"
                 onClick={handleCopyCredentials}
-                className="btn-iris flex-1 inline-flex items-center justify-center gap-1.5 rounded-full py-2.5 px-4 text-xs font-semibold text-white cursor-pointer"
+                className="bg-[#ee4412] hover:bg-[#d63a0b] transition-colors shadow-sm shadow-[#ee4412]/20 flex-1 inline-flex items-center justify-center gap-1.5 rounded-full py-2.5 px-4 text-xs font-semibold text-white cursor-pointer"
               >
                 {copiedCreds ? (
                   <>
@@ -1147,189 +2022,286 @@ export function ClientsPanel({
                   )}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-full bg-[#1d1d1f] py-2.5 px-4 text-xs font-semibold text-white cursor-pointer"
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-full bg-[#14110f] hover:bg-[#2a2420] py-2.5 px-4 text-xs font-semibold text-white transition-colors cursor-pointer"
                 >
                   <MessageCircle className="w-3.5 h-3.5 text-emerald-400" />
                   Send on WhatsApp
                 </a>
               )}
             </div>
-          </div>
-        </div>
-      )}
+          ) : undefined
+        }
+      >
+        {createdCreds && (
+          <pre className="rounded-2xl bg-[#14110f] text-white/95 p-5 text-xs font-mono whitespace-pre-wrap leading-relaxed">
+            {formatCredentialsText(
+              createdCreds.name,
+              createdCreds.email,
+              createdCreds.password
+            )}
+          </pre>
+        )}
+      </SideDrawer>
 
-      {/* Modal 3: Add / Edit Client Project */}
-      {projectModalOpen && activeClient && (
-        <div
-          onClick={() => setProjectModalOpen(false)}
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs p-4 flex items-center justify-center overflow-y-auto"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-[28px] bg-white border border-[#e8e8ed] p-6 shadow-2xl my-8"
-          >
-            <div className="flex items-center justify-between border-b border-[#f0f0f2] pb-3.5">
-              <div>
-                <h3 className="text-base font-bold text-[#1d1d1f]">
-                  {editingProjectId ? "Edit Client Project" : "Assign New Project"}
-                </h3>
-                <p className="text-xs text-[#6e6e73]">
-                  Client: {activeClient.name}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setProjectModalOpen(false)}
-                className="rounded-full p-1.5 border border-[#e8e8ed] text-[#6e6e73] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveProject} className="mt-4 space-y-3.5">
-              <div>
-                <label className="block text-xs font-medium text-[#6e6e73] mb-1">
-                  Project Title *
-                </label>
-                <input
-                  required
-                  value={pForm.title}
-                  onChange={(e) => setPForm({ ...pForm, title: e.target.value })}
-                  placeholder="E-commerce Web App & Admin"
-                  className="w-full rounded-xl border border-[#e8e8ed] bg-[#f5f5f7] px-3 py-2 text-sm text-[#1d1d1f] focus:bg-white focus:border-[#0071e3] focus:outline-none"
-                />
-              </div>
-
-              <div className="grid sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-[#6e6e73] mb-1">
-                    Service Type
-                  </label>
-                  <select
-                    value={pForm.serviceType}
-                    onChange={(e) =>
-                      setPForm({ ...pForm, serviceType: e.target.value })
-                    }
-                    className="w-full rounded-xl border border-[#e8e8ed] bg-[#f5f5f7] px-3 py-2 text-sm text-[#1d1d1f] focus:bg-white focus:border-[#0071e3] focus:outline-none"
-                  >
-                    {SERVICE_OPTIONS.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#6e6e73] mb-1">
-                    Status
-                  </label>
-                  <select
-                    value={pForm.status}
-                    onChange={(e) =>
-                      setPForm({
-                        ...pForm,
-                        status: e.target.value as ClientProjectStatus,
-                      })
-                    }
-                    className="w-full rounded-xl border border-[#e8e8ed] bg-[#f5f5f7] px-3 py-2 text-sm text-[#1d1d1f] focus:bg-white focus:border-[#0071e3] focus:outline-none"
-                  >
-                    {ALL_PROJECT_STATUSES.map((st) => (
-                      <option key={st} value={st}>
-                        {PROJECT_STATUS_META[st].label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-[#6e6e73] mb-1">
-                    Target Launch Date
-                  </label>
-                  <input
-                    value={pForm.targetDate}
-                    onChange={(e) =>
-                      setPForm({ ...pForm, targetDate: e.target.value })
-                    }
-                    placeholder="e.g. 15 Jan 2027"
-                    className="w-full rounded-xl border border-[#e8e8ed] bg-[#f5f5f7] px-3 py-2 text-sm text-[#1d1d1f] focus:bg-white focus:border-[#0071e3] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#6e6e73] mb-1">
-                    Staging / Live URL
-                  </label>
-                  <input
-                    type="url"
-                    value={pForm.liveUrl}
-                    onChange={(e) =>
-                      setPForm({ ...pForm, liveUrl: e.target.value })
-                    }
-                    placeholder="https://staging.example.com"
-                    className="w-full rounded-xl border border-[#e8e8ed] bg-[#f5f5f7] px-3 py-2 text-sm text-[#1d1d1f] focus:bg-white focus:border-[#0071e3] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#6e6e73] mb-1">
-                  Summary / Notes for Client
-                </label>
-                <textarea
-                  rows={2}
-                  value={pForm.summary}
-                  onChange={(e) =>
-                    setPForm({ ...pForm, summary: e.target.value })
-                  }
-                  placeholder="Scope overview visible inside the client portal..."
-                  className="w-full rounded-xl border border-[#e8e8ed] bg-[#f5f5f7] px-3 py-2 text-sm text-[#1d1d1f] focus:bg-white focus:border-[#0071e3] focus:outline-none resize-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#6e6e73] mb-1">
-                  Milestones (one per line)
-                </label>
-                <textarea
-                  rows={4}
-                  value={pForm.milestonesText}
-                  onChange={(e) =>
-                    setPForm({ ...pForm, milestonesText: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-[#e8e8ed] bg-[#f5f5f7] px-3 py-2 text-xs font-mono text-[#1d1d1f] focus:bg-white focus:border-[#0071e3] focus:outline-none resize-none"
-                />
-              </div>
-
-              {projectError && (
-                <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700">
-                  {projectError}
-                </div>
+      {/* Drawer 3: Add / Edit Client Project */}
+      <SideDrawer
+        open={Boolean(projectModalOpen && activeClient)}
+        onClose={() => setProjectModalOpen(false)}
+        title={editingProjectId ? "Edit Client Project" : "Assign New Project"}
+        subtitle={activeClient ? `Client: ${activeClient.name}` : undefined}
+        widthClass="max-w-lg"
+        footer={
+          <div className="flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setProjectModalOpen(false)}
+              className="rounded-full border border-[#e8e0d4] bg-white hover:bg-[#f3ede4] px-5 py-2.5 text-xs font-semibold text-[#6b635b] hover:text-[#14110f] transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="client-project-form"
+              disabled={savingProject}
+              className="bg-[#ee4412] hover:bg-[#d63a0b] transition-colors shadow-sm shadow-[#ee4412]/20 inline-flex items-center gap-1.5 rounded-full px-6 py-2.5 text-xs font-semibold text-white disabled:opacity-60 cursor-pointer"
+            >
+              {savingProject && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
               )}
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#f0f0f2]">
-                <button
-                  type="button"
-                  onClick={() => setProjectModalOpen(false)}
-                  className="rounded-full border border-[#e8e8ed] bg-white px-4 py-2 text-xs font-semibold text-[#6e6e73] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingProject}
-                  className="btn-iris inline-flex items-center gap-1.5 rounded-full px-5 py-2 text-xs font-semibold text-white disabled:opacity-60 cursor-pointer"
-                >
-                  {savingProject && (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  )}
-                  {editingProjectId ? "Save Project" : "Assign Project"}
-                </button>
-              </div>
-            </form>
+              {editingProjectId ? "Save Project" : "Assign Project"}
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <form
+          id="client-project-form"
+          onSubmit={handleSaveProject}
+          className="space-y-4"
+        >
+          <div>
+            <label className="block text-xs font-medium text-[#6b635b] mb-1.5">
+              Project Title *
+            </label>
+            <input
+              required
+              value={pForm.title}
+              onChange={(e) => setPForm({ ...pForm, title: e.target.value })}
+              placeholder="E-commerce Web App & Admin"
+              className="w-full rounded-xl border border-[#e8e0d4] bg-[#f3ede4] px-3.5 py-2.5 text-sm text-[#14110f] placeholder:text-[#9a9189] focus:bg-white focus:border-[#ee4412] focus:outline-none focus:ring-2 focus:ring-[#ee4412]/15 transition-colors"
+            />
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="block text-xs font-medium text-[#6b635b] mb-1.5">
+                Service Type
+              </label>
+              <div className="relative">
+                <select
+                  value={pForm.serviceType}
+                  onChange={(e) =>
+                    setPForm({ ...pForm, serviceType: e.target.value })
+                  }
+                  className="w-full appearance-none rounded-xl border border-[#e8e0d4] bg-[#f3ede4] pl-3.5 pr-9 py-2.5 text-sm text-[#14110f] focus:bg-white focus:border-[#ee4412] focus:outline-none focus:ring-2 focus:ring-[#ee4412]/15 transition-colors cursor-pointer"
+                >
+                  {SERVICE_OPTIONS.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  className="pointer-events-none w-4 h-4 text-[#6b635b] absolute right-3 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#6b635b] mb-1.5">
+                Status
+              </label>
+              <div className="relative">
+                <select
+                  value={pForm.status}
+                  onChange={(e) =>
+                    setPForm({
+                      ...pForm,
+                      status: e.target.value as ClientProjectStatus,
+                    })
+                  }
+                  className="w-full appearance-none rounded-xl border border-[#e8e0d4] bg-[#f3ede4] pl-3.5 pr-9 py-2.5 text-sm text-[#14110f] focus:bg-white focus:border-[#ee4412] focus:outline-none focus:ring-2 focus:ring-[#ee4412]/15 transition-colors cursor-pointer"
+                >
+                  {ALL_PROJECT_STATUSES.map((st) => (
+                    <option key={st} value={st}>
+                      {PROJECT_STATUS_META[st].label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  className="pointer-events-none w-4 h-4 text-[#6b635b] absolute right-3 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="block text-xs font-medium text-[#6b635b] mb-1.5">
+                Target Launch Date
+              </label>
+              <input
+                value={pForm.targetDate}
+                onChange={(e) =>
+                  setPForm({ ...pForm, targetDate: e.target.value })
+                }
+                placeholder="e.g. 15 Jan 2027"
+                className="w-full rounded-xl border border-[#e8e0d4] bg-[#f3ede4] px-3.5 py-2.5 text-sm text-[#14110f] placeholder:text-[#9a9189] focus:bg-white focus:border-[#ee4412] focus:outline-none focus:ring-2 focus:ring-[#ee4412]/15 transition-colors"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#6b635b] mb-1.5">
+                Staging / Live URL
+              </label>
+              <input
+                type="url"
+                value={pForm.liveUrl}
+                onChange={(e) =>
+                  setPForm({ ...pForm, liveUrl: e.target.value })
+                }
+                placeholder="https://staging.example.com"
+                className="w-full rounded-xl border border-[#e8e0d4] bg-[#f3ede4] px-3.5 py-2.5 text-sm text-[#14110f] placeholder:text-[#9a9189] focus:bg-white focus:border-[#ee4412] focus:outline-none focus:ring-2 focus:ring-[#ee4412]/15 transition-colors"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#6b635b] mb-1.5">
+              Summary / Notes for Client
+            </label>
+            <textarea
+              rows={3}
+              value={pForm.summary}
+              onChange={(e) => setPForm({ ...pForm, summary: e.target.value })}
+              placeholder="Scope overview visible inside the client portal..."
+              className="w-full rounded-xl border border-[#e8e0d4] bg-[#f3ede4] px-3.5 py-2.5 text-sm text-[#14110f] placeholder:text-[#9a9189] focus:bg-white focus:border-[#ee4412] focus:outline-none focus:ring-2 focus:ring-[#ee4412]/15 transition-colors resize-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#6b635b] mb-1.5">
+              Milestones (one per line)
+            </label>
+            <textarea
+              rows={5}
+              value={pForm.milestonesText}
+              onChange={(e) =>
+                setPForm({ ...pForm, milestonesText: e.target.value })
+              }
+              className="w-full rounded-xl border border-[#e8e0d4] bg-[#f3ede4] px-3.5 py-2.5 text-xs font-mono text-[#14110f] focus:bg-white focus:border-[#ee4412] focus:outline-none focus:ring-2 focus:ring-[#ee4412]/15 transition-colors resize-none"
+            />
+          </div>
+
+          {projectError && (
+            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+              {projectError}
+            </div>
+          )}
+        </form>
+      </SideDrawer>
+
+      {/* Drawer 4: Edit Company / Client Profile */}
+      <SideDrawer
+        open={Boolean(editProfileOpen && activeClient)}
+        onClose={() => setEditProfileOpen(false)}
+        title="Edit Company Profile"
+        subtitle={activeClient ? activeClient.email : undefined}
+        widthClass="max-w-md"
+        footer={
+          <div className="flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setEditProfileOpen(false)}
+              className="rounded-full border border-[#e8e0d4] bg-white hover:bg-[#f3ede4] px-5 py-2.5 text-xs font-semibold text-[#6b635b] cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="edit-client-profile-form"
+              disabled={savingProfile}
+              className="bg-[#ee4412] hover:bg-[#d63a0b] transition-colors shadow-sm shadow-[#ee4412]/20 inline-flex items-center gap-1.5 rounded-full px-6 py-2.5 text-xs font-semibold text-white disabled:opacity-60 cursor-pointer"
+            >
+              {savingProfile && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              )}
+              Save Profile
+            </button>
+          </div>
+        }
+      >
+        <form
+          id="edit-client-profile-form"
+          onSubmit={handleSaveProfile}
+          className="space-y-4"
+        >
+          <div>
+            <label className="block text-xs font-medium text-[#6b635b] mb-1.5">
+              Company / Brand Name
+            </label>
+            <input
+              value={epCompany}
+              onChange={(e) => setEpCompany(e.target.value)}
+              placeholder="Freshbunch"
+              className="w-full rounded-xl border border-[#e8e0d4] bg-[#f3ede4] px-3.5 py-2.5 text-sm text-[#14110f] focus:bg-white focus:border-[#ee4412] focus:outline-none focus:ring-2 focus:ring-[#ee4412]/15"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#6b635b] mb-1.5">
+              Primary Contact Name *
+            </label>
+            <input
+              required
+              value={epName}
+              onChange={(e) => setEpName(e.target.value)}
+              placeholder="Harshit"
+              className="w-full rounded-xl border border-[#e8e0d4] bg-[#f3ede4] px-3.5 py-2.5 text-sm text-[#14110f] focus:bg-white focus:border-[#ee4412] focus:outline-none focus:ring-2 focus:ring-[#ee4412]/15"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#6b635b] mb-1.5">
+              Phone / WhatsApp
+            </label>
+            <input
+              type="tel"
+              value={epPhone}
+              onChange={(e) => setEpPhone(e.target.value)}
+              placeholder="+91 98XXX XXXXX"
+              className="w-full rounded-xl border border-[#e8e0d4] bg-[#f3ede4] px-3.5 py-2.5 text-sm text-[#14110f] focus:bg-white focus:border-[#ee4412] focus:outline-none focus:ring-2 focus:ring-[#ee4412]/15"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#6b635b] mb-1.5">
+              City
+            </label>
+            <input
+              value={epCity}
+              onChange={(e) => setEpCity(e.target.value)}
+              placeholder="Nagpur"
+              className="w-full rounded-xl border border-[#e8e0d4] bg-[#f3ede4] px-3.5 py-2.5 text-sm text-[#14110f] focus:bg-white focus:border-[#ee4412] focus:outline-none focus:ring-2 focus:ring-[#ee4412]/15"
+            />
+          </div>
+
+          {profileError && (
+            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+              {profileError}
+            </div>
+          )}
+        </form>
+      </SideDrawer>
     </div>
   );
 }

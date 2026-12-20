@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { signOut, type User } from "firebase/auth";
 import {
@@ -24,8 +24,14 @@ import {
   Copy,
   Check,
   Sparkles,
+  MessageSquare,
 } from "lucide-react";
 import { auth, db, firebaseConfig } from "@/lib/firebase";
+import {
+  getChatLastSeen,
+  playMessageChime,
+  subscribeChatSeenChanges,
+} from "@/lib/chat-unread";
 import type {
   AdminTab,
   EnquiryRecord,
@@ -63,10 +69,88 @@ service cloud.firestore {
     }
     match /clients/{uid} {
       allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid);
-      allow create, update, delete: if isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['logoKey', 'logoUrl'])
+      );
     }
     match /clientProjects/{projectId} {
       allow read: if isAdmin() || (request.auth != null && resource.data.clientUid == request.auth.uid);
+      allow create, update, delete: if isAdmin();
+    }
+    match /projectTasks/{taskId} {
+      allow read: if isAdmin() || (request.auth != null && resource.data.clientUid == request.auth.uid);
+      allow create: if isAdmin() || (
+        request.auth != null
+        && request.resource.data.clientUid == request.auth.uid
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.createdByRole == 'client'
+        && request.resource.data.status == 'raised-by-client'
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+      );
+      allow update: if isAdmin() || (
+        request.auth != null
+        && resource.data.clientUid == request.auth.uid
+        && resource.data.createdByRole == 'client'
+        && resource.data.status == 'raised-by-client'
+        && request.resource.data.clientUid == resource.data.clientUid
+        && request.resource.data.createdByRole == 'client'
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && request.resource.data.status == 'raised-by-client'
+        && request.resource.data.projectId == resource.data.projectId
+      );
+      allow delete: if isAdmin() || (
+        request.auth != null
+        && resource.data.clientUid == request.auth.uid
+        && resource.data.createdByRole == 'client'
+        && resource.data.status == 'raised-by-client'
+      );
+    }
+    match /projectFiles/{fileId} {
+      allow read: if isAdmin() || (
+        request.auth != null && resource.data.clientUid == request.auth.uid
+      );
+      allow create: if isAdmin() || (
+        request.auth != null
+        && request.resource.data.clientUid == request.auth.uid
+        && request.resource.data.uploadedByUid == request.auth.uid
+        && request.resource.data.uploadedByRole == 'client'
+        && request.resource.data.key is string
+        && request.resource.data.name is string
+      );
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || (
+        request.auth != null
+        && resource.data.clientUid == request.auth.uid
+        && resource.data.uploadedByUid == request.auth.uid
+        && resource.data.uploadedByRole == 'client'
+      );
+    }
+    match /projectMessages/{messageId} {
+      allow read: if isAdmin() || (
+        request.auth != null && resource.data.clientUid == request.auth.uid
+      );
+      allow create: if isAdmin() || (
+        request.auth != null
+        && request.resource.data.clientUid == request.auth.uid
+        && request.resource.data.senderUid == request.auth.uid
+        && request.resource.data.senderRole == 'client'
+      );
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || (
+        request.auth != null
+        && resource.data.clientUid == request.auth.uid
+        && resource.data.senderUid == request.auth.uid
+        && resource.data.senderRole == 'client'
+      );
+    }
+    match /invoices/{invoiceId} {
+      allow read: if isAdmin() || (
+        request.auth != null && resource.data.clientUid == request.auth.uid
+      );
       allow create, update, delete: if isAdmin();
     }
   }
@@ -75,11 +159,53 @@ service cloud.firestore {
 export function AdminDashboard({ user }: { user: User }) {
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [selectedClientUid, setSelectedClientUid] = useState<string | null>(
+    null
+  );
+  const [newClientTrigger, setNewClientTrigger] = useState(0);
+  const [listResetNonce, setListResetNonce] = useState(0);
   const [enquiries, setEnquiries] = useState<EnquiryRecord[]>([]);
   const [clients, setClients] = useState<ClientRecord[]>([]);
   const [clientProjects, setClientProjects] = useState<ClientProject[]>([]);
   const [projects, setProjects] = useState<FirestoreProject[]>([]);
   const [copiedRules, setCopiedRules] = useState(false);
+
+  // Real-time chat unread tracking & toast notification
+  const [chatMsgIndex, setChatMsgIndex] = useState<
+    Array<{
+      projectId: string;
+      clientUid: string;
+      createdAtMs: number;
+    }>
+  >([]);
+  const [seenTick, setSeenTick] = useState(0);
+  const [chatToast, setChatToast] = useState<{
+    id: string;
+    clientUid: string;
+    projectId: string;
+    senderName: string;
+    text: string;
+  } | null>(null);
+  const [openChatTrigger, setOpenChatTrigger] = useState<{
+    nonce: number;
+    clientUid: string;
+    projectId: string;
+  } | null>(null);
+  const msgListenerReadyRef = useRef(false);
+  const activeTabRef = useRef<AdminTab>("overview");
+  const activeClientViewRef = useRef<{
+    clientUid: string | null;
+    projectId: string | null;
+    view: "board" | "files" | "chat" | "billing" | "details";
+  }>({ clientUid: null, projectId: null, view: "board" });
+
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+  }, [activeTab]);
+
+  useEffect(() => {
+    return subscribeChatSeenChanges(() => setSeenTick((n) => n + 1));
+  }, []);
 
   // Real-time Firestore listeners
   useEffect(() => {
@@ -155,6 +281,8 @@ export function AdminDashboard({ user }: { user: User }) {
           phone: String(data.phone ?? ""),
           city: String(data.city ?? ""),
           status: (data.status as ClientStatus) || "active",
+          logoKey: data.logoKey ? String(data.logoKey) : undefined,
+          logoUrl: data.logoUrl ? String(data.logoUrl) : undefined,
           createdAt: ts?.toDate ? ts.toDate() : null,
         };
       });
@@ -194,21 +322,119 @@ export function AdminDashboard({ user }: { user: User }) {
       setClientProjects(rows);
     });
 
+    const messagesQ = query(collection(db, "projectMessages"));
+    const unsubMessages = onSnapshot(messagesQ, (snap) => {
+      const nextIndex: Array<{
+        projectId: string;
+        clientUid: string;
+        createdAtMs: number;
+      }> = [];
+
+      snap.docs.forEach((d) => {
+        const data = d.data();
+        if (data.senderRole !== "client") return;
+        const ts = data.createdAt as Timestamp | undefined;
+        nextIndex.push({
+          projectId: String(data.projectId ?? ""),
+          clientUid: String(data.clientUid ?? ""),
+          createdAtMs: ts?.toDate ? ts.toDate().getTime() : 0,
+        });
+      });
+
+      if (msgListenerReadyRef.current) {
+        snap.docChanges().forEach((change) => {
+          if (change.type !== "added") return;
+          const data = change.doc.data();
+          if (data.senderRole !== "client") return;
+
+          const pid = String(data.projectId ?? "");
+          const cuid = String(data.clientUid ?? "");
+          const isCurrentlyViewing =
+            activeTabRef.current === "clients" &&
+            activeClientViewRef.current.view === "chat" &&
+            activeClientViewRef.current.projectId === pid;
+
+          if (!isCurrentlyViewing) {
+            playMessageChime();
+            const attCount = Array.isArray(data.attachments)
+              ? data.attachments.length
+              : 0;
+            const preview = String(data.text ?? "").trim() ||
+              (attCount > 0 ? `Sent ${attCount} attachment${attCount > 1 ? "s" : ""}` : "New message");
+
+            setChatToast({
+              id: change.doc.id,
+              clientUid: cuid,
+              projectId: pid,
+              senderName: String(data.senderName ?? "Client"),
+              text: preview,
+            });
+          }
+        });
+      } else {
+        msgListenerReadyRef.current = true;
+      }
+
+      setChatMsgIndex(nextIndex);
+    });
+
     return () => {
       unsubEnquiries();
       unsubProjects();
       unsubClients();
       unsubClientProjects();
+      unsubMessages();
     };
   }, []);
 
+  // Compute unread chat counts per project, per client, and total
+  const unreadByProject: Record<string, number> = {};
+  const unreadByClient: Record<string, number> = {};
+  let totalUnreadChat = 0;
+  void seenTick;
+  for (const m of chatMsgIndex) {
+    if (!m.projectId) continue;
+    const lastSeen = getChatLastSeen("admin", m.projectId);
+    if (m.createdAtMs > lastSeen) {
+      unreadByProject[m.projectId] = (unreadByProject[m.projectId] || 0) + 1;
+      unreadByClient[m.clientUid] = (unreadByClient[m.clientUid] || 0) + 1;
+      totalUnreadChat += 1;
+    }
+  }
+
+  function handleOpenChatFromToast(clientUid: string, projectId: string) {
+    setSelectedClientUid(clientUid);
+    setActiveTab("clients");
+    setOpenChatTrigger({
+      nonce: Date.now(),
+      clientUid,
+      projectId,
+    });
+    activeClientViewRef.current = {
+      clientUid,
+      projectId,
+      view: "chat",
+    };
+    setChatToast(null);
+  }
+
   const newLeadsCount = enquiries.filter((e) => e.status === "new").length;
+  const activeClient = selectedClientUid
+    ? clients.find((c) => c.uid === selectedClientUid) ?? null
+    : null;
+
+  function openCreateClient(closeMobile = false) {
+    setActiveTab("clients");
+    setNewClientTrigger((n) => n + 1);
+    if (closeMobile) setSidebarOpen(false);
+  }
 
   const NAV_ITEMS: {
     id: AdminTab;
     label: string;
     icon: typeof LayoutDashboard;
     badge?: number;
+    badgeTone?: "brand" | "muted";
   }[] = [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
     {
@@ -216,11 +442,74 @@ export function AdminDashboard({ user }: { user: User }) {
       label: "Enquiries",
       icon: Inbox,
       badge: newLeadsCount > 0 ? newLeadsCount : undefined,
+      badgeTone: "brand",
     },
-    { id: "clients", label: "Clients", icon: Users },
+    {
+      id: "clients",
+      label: "Clients",
+      icon: Users,
+      badge:
+        totalUnreadChat > 0
+          ? totalUnreadChat
+          : clients.length > 0
+          ? clients.length
+          : undefined,
+      badgeTone: totalUnreadChat > 0 ? "brand" : "muted",
+    },
     { id: "projects", label: "Portfolio", icon: FolderKanban },
     { id: "settings", label: "Settings", icon: Settings },
   ];
+
+  function renderNavLinks(isMobile = false) {
+    return (
+      <nav className="mt-5 space-y-1">
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                setActiveTab(item.id);
+                if (item.id === "clients") {
+                  setSelectedClientUid(null);
+                  setListResetNonce((n) => n + 1);
+                }
+                if (isMobile) setSidebarOpen(false);
+              }}
+              className={`w-full flex items-center justify-between rounded-2xl px-3.5 py-2.5 text-sm font-semibold transition-colors cursor-pointer ${
+                active
+                  ? "bg-[#14110f] text-white"
+                  : "text-[#6b635b] hover:bg-[#f3ede4] hover:text-[#14110f]"
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <Icon className="w-4 h-4" aria-hidden="true" />
+                {item.label}
+              </span>
+              {item.badge !== undefined && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold leading-none ${
+                    item.badgeTone === "brand"
+                      ? "bg-[#ee4412] text-white"
+                      : active
+                      ? "bg-white/15 text-white"
+                      : "bg-[#f3ede4] text-[#6b635b]"
+                  }`}
+                >
+                  {item.id === "clients" && item.badgeTone === "brand" && (
+                    <MessageSquare className="w-2.5 h-2.5" aria-hidden="true" />
+                  )}
+                  {item.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+    );
+  }
 
   async function handleSignOut() {
     if (!auth) return;
@@ -234,13 +523,13 @@ export function AdminDashboard({ user }: { user: User }) {
   }
 
   return (
-    <div className="min-h-screen bg-[#f5f5f7] text-[#1d1d1f] flex">
+    <div className="min-h-screen bg-[#f3ede4] text-[#14110f] flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-[#e8e8ed] p-5 justify-between">
-        <div>
+      <aside className="hidden lg:flex lg:w-56 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-[#e8e0d4] p-4 justify-between gap-4">
+        <div className="flex flex-col min-h-0 flex-1">
           {/* Brand */}
-          <div className="flex items-center gap-2.5 px-2 pb-6 border-b border-[#f0f0f2]">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#1d1d1f] text-white">
+          <div className="flex items-center gap-2.5 px-2 pb-5 border-b border-[#efe9df] shrink-0">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#14110f] text-white">
               <svg
                 viewBox="0 0 24 24"
                 fill="none"
@@ -257,68 +546,37 @@ export function AdminDashboard({ user }: { user: User }) {
             </span>
             <div>
               <div className="text-sm font-bold tracking-tight leading-none">
-                Antech<span className="text-[#0071e3]">.</span> Admin
+                Antech<span className="text-[#ee4412]">.</span> Admin
               </div>
-              <div className="text-[11px] text-[#6e6e73] mt-0.5">
+              <div className="text-[11px] text-[#6b635b] mt-0.5">
                 antechdigital.com
               </div>
             </div>
           </div>
 
           {/* Nav Links */}
-          <nav className="mt-5 space-y-1">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  className={`w-full flex items-center justify-between rounded-2xl px-3.5 py-2.5 text-sm font-semibold transition-colors cursor-pointer ${
-                    active
-                      ? "bg-[#1d1d1f] text-white"
-                      : "text-[#6e6e73] hover:bg-[#f5f5f7] hover:text-[#1d1d1f]"
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Icon className="w-4 h-4" aria-hidden="true" />
-                    {item.label}
-                  </span>
-                  {item.badge !== undefined && (
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                        active
-                          ? "bg-[#0071e3] text-white"
-                          : "bg-[#0071e3] text-white"
-                      }`}
-                    >
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
+          <div className="flex-1 overflow-y-auto min-h-0 pr-0.5">
+            {renderNavLinks(false)}
+          </div>
         </div>
 
         {/* Bottom User Card */}
-        <div className="space-y-2.5 pt-4 border-t border-[#f0f0f2]">
+        <div className="space-y-2.5 pt-4 border-t border-[#efe9df]">
           <Link
             href="/"
             target="_blank"
-            className="w-full inline-flex items-center justify-between rounded-2xl bg-[#f5f5f7] hover:bg-[#e8e8ed] px-3.5 py-2.5 text-xs font-semibold text-[#1d1d1f] transition-colors"
+            className="w-full inline-flex items-center justify-between rounded-2xl bg-[#f3ede4] hover:bg-[#e8e0d4] px-3.5 py-2.5 text-xs font-semibold text-[#14110f] transition-colors"
           >
             View Live Website
-            <ExternalLink className="w-3.5 h-3.5 text-[#6e6e73]" />
+            <ExternalLink className="w-3.5 h-3.5 text-[#6b635b]" />
           </Link>
 
           <div className="flex items-center justify-between gap-2 px-2 py-1">
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-[#1d1d1f] truncate">
+              <div className="text-xs font-semibold text-[#14110f] truncate">
                 {user.displayName || "Admin"}
               </div>
-              <div className="text-[11px] text-[#6e6e73] truncate">
+              <div className="text-[11px] text-[#6b635b] truncate">
                 {user.email}
               </div>
             </div>
@@ -326,7 +584,7 @@ export function AdminDashboard({ user }: { user: User }) {
               type="button"
               onClick={handleSignOut}
               title="Sign out"
-              className="rounded-full p-2 text-[#6e6e73] hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+              className="rounded-full p-2 text-[#6b635b] hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -342,57 +600,29 @@ export function AdminDashboard({ user }: { user: User }) {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-64 h-full bg-white p-5 flex flex-col justify-between"
+            className="w-64 h-full bg-white p-5 flex flex-col justify-between gap-4"
           >
-            <div>
-              <div className="flex items-center justify-between pb-4 border-b border-[#f0f0f2]">
+            <div className="flex flex-col min-h-0 flex-1">
+              <div className="flex items-center justify-between pb-4 border-b border-[#efe9df] shrink-0">
                 <span className="text-sm font-bold">
-                  Antech<span className="text-[#0071e3]">.</span> Admin
+                  Antech<span className="text-[#ee4412]">.</span> Admin
                 </span>
                 <button
                   type="button"
                   onClick={() => setSidebarOpen(false)}
-                  className="p-1.5 rounded-full bg-[#f5f5f7]"
+                  className="p-1.5 rounded-full bg-[#f3ede4] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <nav className="mt-4 space-y-1">
-                {NAV_ITEMS.map((item) => {
-                  const Icon = item.icon;
-                  const active = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveTab(item.id);
-                        setSidebarOpen(false);
-                      }}
-                      className={`w-full flex items-center justify-between rounded-2xl px-3.5 py-2.5 text-sm font-semibold cursor-pointer ${
-                        active
-                          ? "bg-[#1d1d1f] text-white"
-                          : "text-[#6e6e73] hover:bg-[#f5f5f7]"
-                      }`}
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <Icon className="w-4 h-4" />
-                        {item.label}
-                      </span>
-                      {item.badge !== undefined && (
-                        <span className="rounded-full bg-[#0071e3] px-2 py-0.5 text-[10px] font-bold text-white">
-                          {item.badge}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </nav>
+              <div className="flex-1 overflow-y-auto min-h-0">
+                {renderNavLinks(true)}
+              </div>
             </div>
             <button
               type="button"
               onClick={handleSignOut}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-full border border-[#e8e8ed] py-2.5 text-xs font-semibold text-rose-600 cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-full border border-[#e8e0d4] py-2.5 text-xs font-semibold text-rose-600 cursor-pointer shrink-0"
             >
               <LogOut className="w-3.5 h-3.5" /> Sign Out
             </button>
@@ -401,35 +631,49 @@ export function AdminDashboard({ user }: { user: User }) {
       )}
 
       {/* Main Content */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
+      <div className="flex-1 lg:pl-56 flex flex-col min-w-0">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 bg-[#f5f5f7]/85 backdrop-blur-xl border-b border-[#e8e8ed] px-4 sm:px-8 py-4 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-30 bg-[#f3ede4]/90 backdrop-blur-xl border-b border-[#e8e0d4] px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
               aria-label="Open sidebar"
-              className="lg:hidden rounded-full bg-white border border-[#e8e8ed] p-2 text-[#1d1d1f] cursor-pointer"
+              className="lg:hidden rounded-full bg-white border border-[#e8e0d4] p-2 text-[#14110f] cursor-pointer"
             >
               <Menu className="w-4 h-4" />
             </button>
-            <div>
-              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-[#1d1d1f] capitalize">
-                {activeTab}
-              </h1>
-              <p className="text-xs text-[#6e6e73]">
-                Real-time Firebase workspace for Antech Digital
-              </p>
-            </div>
+            <h1 className="text-base sm:text-lg font-bold tracking-tight text-[#14110f] capitalize flex items-center gap-2 min-w-0">
+              {activeTab === "clients" && activeClient ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedClientUid(null);
+                      setListResetNonce((n) => n + 1);
+                    }}
+                    className="hover:text-[#ee4412] transition-colors cursor-pointer"
+                  >
+                    Clients
+                  </button>
+                  <span className="text-[#c9bfb0] font-normal">/</span>
+                  <span className="text-[#ee4412] normal-case truncate">
+                    {activeClient.name}
+                  </span>
+                </>
+              ) : (
+                <span>{activeTab}</span>
+              )}
+            </h1>
           </div>
 
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#e8e8ed] px-3 py-1.5 text-xs font-semibold text-[#1d1d1f]">
-            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-            Firebase Connected
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#e8e0d4] px-3 py-1 text-[11px] font-semibold text-[#14110f]">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            Live Workspace
           </div>
         </header>
 
-        <main className="p-4 sm:p-8 max-w-6xl w-full mx-auto space-y-6">
+        <main className="p-4 sm:p-5 lg:p-6 w-full space-y-5 min-w-0">
           {activeTab === "overview" && (
             <>
               {/* KPI Grid */}
@@ -461,13 +705,13 @@ export function AdminDashboard({ user }: { user: User }) {
                     key={stat.label}
                     className={`rounded-3xl p-5 border ${
                       stat.accent
-                        ? "bg-[#1d1d1f] text-white border-[#1d1d1f]"
-                        : "bg-white text-[#1d1d1f] border-[#e8e8ed]"
+                        ? "bg-[#14110f] text-white border-[#14110f]"
+                        : "bg-white text-[#14110f] border-[#e8e0d4]"
                     }`}
                   >
                     <div
                       className={`text-xs font-medium ${
-                        stat.accent ? "text-white/70" : "text-[#6e6e73]"
+                        stat.accent ? "text-white/70" : "text-[#6b635b]"
                       }`}
                     >
                       {stat.label}
@@ -477,7 +721,7 @@ export function AdminDashboard({ user }: { user: User }) {
                     </div>
                     <div
                       className={`mt-1 text-[11px] ${
-                        stat.accent ? "text-[#2997ff]" : "text-[#86868b]"
+                        stat.accent ? "text-[#ff7a1a]" : "text-[#9a9189]"
                       }`}
                     >
                       {stat.sub}
@@ -488,44 +732,44 @@ export function AdminDashboard({ user }: { user: User }) {
 
               {/* Recent Enquiries + Quick Actions */}
               <div className="grid lg:grid-cols-12 gap-5">
-                <div className="lg:col-span-8 rounded-3xl bg-white border border-[#e8e8ed] p-6">
+                <div className="lg:col-span-8 rounded-3xl bg-white border border-[#e8e0d4] p-6">
                   <div className="flex items-center justify-between mb-4">
-                    <h2 className="text-sm font-bold text-[#1d1d1f]">
+                    <h2 className="text-sm font-bold text-[#14110f]">
                       Recent Enquiries
                     </h2>
                     <button
                       type="button"
                       onClick={() => setActiveTab("enquiries")}
-                      className="text-xs font-semibold text-[#0071e3] hover:underline cursor-pointer"
+                      className="text-xs font-semibold text-[#ee4412] hover:underline cursor-pointer"
                     >
                       View All →
                     </button>
                   </div>
 
                   {enquiries.length === 0 ? (
-                    <p className="text-xs text-[#6e6e73] py-6 text-center">
+                    <p className="text-xs text-[#6b635b] py-6 text-center">
                       No enquiries yet. Submit the form on your landing page to test
                       live Firestore sync!
                     </p>
                   ) : (
-                    <div className="divide-y divide-[#f0f0f2]">
+                    <div className="divide-y divide-[#efe9df]">
                       {enquiries.slice(0, 5).map((item) => (
                         <div
                           key={item.id}
                           className="py-3 flex items-center justify-between gap-3"
                         >
                           <div className="min-w-0">
-                            <div className="text-sm font-semibold text-[#1d1d1f] truncate">
+                            <div className="text-sm font-semibold text-[#14110f] truncate">
                               {item.name}{" "}
-                              <span className="font-normal text-xs text-[#6e6e73]">
+                              <span className="font-normal text-xs text-[#6b635b]">
                                 • {item.projectType}
                               </span>
                             </div>
-                            <div className="text-xs text-[#6e6e73] truncate">
+                            <div className="text-xs text-[#6b635b] truncate">
                               {item.message}
                             </div>
                           </div>
-                          <span className="shrink-0 rounded-full bg-[#f5f5f7] border border-[#e8e8ed] px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#1d1d1f]">
+                          <span className="shrink-0 rounded-full bg-[#f3ede4] border border-[#e8e0d4] px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#14110f]">
                             {item.status}
                           </span>
                         </div>
@@ -534,37 +778,37 @@ export function AdminDashboard({ user }: { user: User }) {
                   )}
                 </div>
 
-                <div className="lg:col-span-4 rounded-3xl bg-white border border-[#e8e8ed] p-6 space-y-4">
-                  <div className="flex items-center gap-2 text-sm font-bold text-[#1d1d1f]">
-                    <Sparkles className="w-4 h-4 text-[#0071e3]" />
+                <div className="lg:col-span-4 rounded-3xl bg-white border border-[#e8e0d4] p-6 space-y-4">
+                  <div className="flex items-center gap-2 text-sm font-bold text-[#14110f]">
+                    <Sparkles className="w-4 h-4 text-[#ee4412]" />
                     Quick Actions
                   </div>
                   <div className="space-y-2.5">
                     <button
                       type="button"
-                      onClick={() => setActiveTab("clients")}
-                      className="w-full text-left rounded-2xl bg-[#1d1d1f] text-white hover:bg-[#333336] px-4 py-3 text-xs font-semibold transition-colors cursor-pointer"
+                      onClick={() => openCreateClient(false)}
+                      className="w-full text-left rounded-2xl bg-[#14110f] text-white hover:bg-[#2a2420] px-4 py-3 text-xs font-semibold transition-colors cursor-pointer"
                     >
                       + Create Client &amp; Login Creds
                     </button>
                     <button
                       type="button"
                       onClick={() => setActiveTab("enquiries")}
-                      className="w-full text-left rounded-2xl bg-[#f5f5f7] hover:bg-[#e8e8ed] px-4 py-3 text-xs font-semibold text-[#1d1d1f] transition-colors cursor-pointer"
+                      className="w-full text-left rounded-2xl bg-[#f3ede4] hover:bg-[#e8e0d4] px-4 py-3 text-xs font-semibold text-[#14110f] transition-colors cursor-pointer"
                     >
                       Open Enquiries CRM ({enquiries.length})
                     </button>
                     <button
                       type="button"
                       onClick={() => setActiveTab("projects")}
-                      className="w-full text-left rounded-2xl bg-[#f5f5f7] hover:bg-[#e8e8ed] px-4 py-3 text-xs font-semibold text-[#1d1d1f] transition-colors cursor-pointer"
+                      className="w-full text-left rounded-2xl bg-[#f3ede4] hover:bg-[#e8e0d4] px-4 py-3 text-xs font-semibold text-[#14110f] transition-colors cursor-pointer"
                     >
                       Manage Public Portfolio ({projects.length})
                     </button>
                     <button
                       type="button"
                       onClick={() => setActiveTab("settings")}
-                      className="w-full text-left rounded-2xl bg-[#f5f5f7] hover:bg-[#e8e8ed] px-4 py-3 text-xs font-semibold text-[#1d1d1f] transition-colors cursor-pointer"
+                      className="w-full text-left rounded-2xl bg-[#f3ede4] hover:bg-[#e8e0d4] px-4 py-3 text-xs font-semibold text-[#14110f] transition-colors cursor-pointer"
                     >
                       View Firestore Security Rules
                     </button>
@@ -579,32 +823,45 @@ export function AdminDashboard({ user }: { user: User }) {
           )}
 
           {activeTab === "clients" && (
-            <ClientsPanel clients={clients} clientProjects={clientProjects} />
+            <ClientsPanel
+              clients={clients}
+              clientProjects={clientProjects}
+              selectedClientId={selectedClientUid}
+              onSelectClient={setSelectedClientUid}
+              newClientTrigger={newClientTrigger}
+              listResetNonce={listResetNonce}
+              unreadByProject={unreadByProject}
+              unreadByClient={unreadByClient}
+              openChatTrigger={openChatTrigger}
+              onViewStateChange={(state) => {
+                activeClientViewRef.current = state;
+              }}
+            />
           )}
 
           {activeTab === "projects" && <ProjectsPanel projects={projects} />}
 
           {activeTab === "settings" && (
             <div className="grid lg:grid-cols-2 gap-5">
-              <div className="rounded-3xl bg-white border border-[#e8e8ed] p-6 space-y-4">
-                <h2 className="text-sm font-bold text-[#1d1d1f]">
+              <div className="rounded-3xl bg-white border border-[#e8e0d4] p-6 space-y-4">
+                <h2 className="text-sm font-bold text-[#14110f]">
                   Connected Firebase Project
                 </h2>
                 <div className="space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between py-2 border-b border-[#f0f0f2]">
-                    <span className="text-[#6e6e73]">Project ID</span>
-                    <span className="font-mono font-semibold text-[#1d1d1f]">
+                  <div className="flex items-center justify-between py-2 border-b border-[#efe9df]">
+                    <span className="text-[#6b635b]">Project ID</span>
+                    <span className="font-mono font-semibold text-[#14110f]">
                       {firebaseConfig.projectId || "Not set"}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between py-2 border-b border-[#f0f0f2]">
-                    <span className="text-[#6e6e73]">Signed-In Admin</span>
-                    <span className="font-semibold text-[#1d1d1f]">
+                  <div className="flex items-center justify-between py-2 border-b border-[#efe9df]">
+                    <span className="text-[#6b635b]">Signed-In Admin</span>
+                    <span className="font-semibold text-[#14110f]">
                       {user.email}
                     </span>
                   </div>
                   <div className="flex items-center justify-between py-2">
-                    <span className="text-[#6e6e73]">Sync Status</span>
+                    <span className="text-[#6b635b]">Sync Status</span>
                     <span className="inline-flex items-center gap-1 font-semibold text-emerald-600">
                       <CheckCircle2 className="w-3.5 h-3.5" /> Live Firestore Listeners
                     </span>
@@ -612,15 +869,15 @@ export function AdminDashboard({ user }: { user: User }) {
                 </div>
               </div>
 
-              <div className="rounded-3xl bg-white border border-[#e8e8ed] p-6 space-y-3">
+              <div className="rounded-3xl bg-white border border-[#e8e0d4] p-6 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-bold text-[#1d1d1f]">
+                  <h2 className="text-sm font-bold text-[#14110f]">
                     Recommended Firestore Rules
                   </h2>
                   <button
                     type="button"
                     onClick={handleCopyRules}
-                    className="inline-flex items-center gap-1 rounded-full border border-[#e8e8ed] px-3 py-1 text-xs font-semibold text-[#1d1d1f] hover:bg-[#f5f5f7] cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-full border border-[#e8e0d4] px-3 py-1 text-xs font-semibold text-[#14110f] hover:bg-[#f3ede4] cursor-pointer"
                   >
                     {copiedRules ? (
                       <>
@@ -633,7 +890,7 @@ export function AdminDashboard({ user }: { user: User }) {
                     )}
                   </button>
                 </div>
-                <pre className="rounded-2xl bg-[#1d1d1f] text-white/90 p-4 text-[11px] font-mono overflow-x-auto leading-relaxed">
+                <pre className="rounded-2xl bg-[#14110f] text-white/90 p-4 text-[11px] font-mono overflow-x-auto leading-relaxed">
                   {RULES_SNIPPET}
                 </pre>
               </div>
@@ -641,6 +898,46 @@ export function AdminDashboard({ user }: { user: User }) {
           )}
         </main>
       </div>
+
+      {/* Live Incoming Client Message Toast Notification */}
+      {chatToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 w-[340px] max-w-[calc(100vw-24px)] rounded-2xl bg-[#14110f] text-white border border-white/10 shadow-[0_22px_50px_-14px_rgba(20,17,15,0.5)] p-3.5 flex items-start gap-3"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#ee4412] text-white">
+            <MessageSquare className="w-4 h-4" aria-hidden="true" />
+          </span>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold truncate">
+                New message · {chatToast.senderName}
+              </span>
+              <button
+                type="button"
+                onClick={() => setChatToast(null)}
+                aria-label="Dismiss notification"
+                className="text-white/50 hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <p className="mt-0.5 text-[11.5px] text-white/75 truncate">
+              {chatToast.text}
+            </p>
+            <button
+              type="button"
+              onClick={() =>
+                handleOpenChatFromToast(chatToast.clientUid, chatToast.projectId)
+              }
+              className="mt-2 inline-flex items-center gap-1 rounded-full bg-white text-[#14110f] hover:bg-[#f3ede4] px-3 py-1 text-[11px] font-bold transition-colors cursor-pointer"
+            >
+              Open Chat →
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

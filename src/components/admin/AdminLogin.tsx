@@ -91,21 +91,21 @@ export function AdminLogin() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f5f5f7] flex flex-col items-center justify-center p-4 sm:p-6">
+    <div className="min-h-screen bg-[#f3ede4] flex flex-col items-center justify-center p-4 sm:p-6">
       <div className="w-full max-w-md">
         {/* Back link */}
         <Link
           href="/"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6e6e73] hover:text-[#1d1d1f] mb-6 transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6b635b] hover:text-[#14110f] mb-6 transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
           Back to antechdigital.com
         </Link>
 
-        <div className="rounded-[28px] bg-white border border-[#e8e8ed] p-7 sm:p-8 shadow-[0_20px_50px_-20px_rgba(0,0,0,0.1)]">
+        <div className="rounded-[28px] bg-white border border-[#e8e0d4] p-7 sm:p-8 shadow-[0_20px_50px_-20px_rgba(0,0,0,0.1)]">
           {/* Brand Header */}
           <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#1d1d1f] text-white">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#14110f] text-white">
               <svg
                 viewBox="0 0 24 24"
                 fill="none"
@@ -121,10 +121,10 @@ export function AdminLogin() {
               </svg>
             </span>
             <div>
-              <h1 className="text-lg font-bold tracking-tight text-[#1d1d1f] leading-none">
-                Antech<span className="text-[#0071e3]">.</span> Admin
+              <h1 className="text-lg font-bold tracking-tight text-[#14110f] leading-none">
+                Antech<span className="text-[#ee4412]">.</span> Admin
               </h1>
-              <p className="text-xs text-[#6e6e73] mt-0.5">
+              <p className="text-xs text-[#6b635b] mt-0.5">
                 Firebase Workspace Portal
               </p>
             </div>
@@ -132,21 +132,21 @@ export function AdminLogin() {
 
           {!isFirebaseConfigured ? (
             <div className="mt-6 space-y-4">
-              <div className="rounded-2xl bg-[#f5f5f7] border border-[#e8e8ed] p-4">
-                <div className="flex items-center gap-2 text-xs font-bold text-[#1d1d1f]">
-                  <Terminal className="w-4 h-4 text-[#0071e3]" aria-hidden="true" />
+              <div className="rounded-2xl bg-[#f3ede4] border border-[#e8e0d4] p-4">
+                <div className="flex items-center gap-2 text-xs font-bold text-[#14110f]">
+                  <Terminal className="w-4 h-4 text-[#ee4412]" aria-hidden="true" />
                   Connect Your Firebase Project
                 </div>
-                <p className="mt-1.5 text-xs text-[#6e6e73] leading-relaxed">
+                <p className="mt-1.5 text-xs text-[#6b635b] leading-relaxed">
                   Paste your Firebase Web App credentials into{" "}
-                  <code className="rounded bg-white px-1.5 py-0.5 text-[11px] text-[#1d1d1f] border border-[#e8e8ed]">
+                  <code className="rounded bg-white px-1.5 py-0.5 text-[11px] text-[#14110f] border border-[#e8e0d4]">
                     .env.local
                   </code>{" "}
                   (and Vercel Environment Variables), then restart the dev server.
                 </p>
 
                 <div className="relative mt-3">
-                  <pre className="rounded-xl bg-[#1d1d1f] text-white/90 p-3 text-[11px] font-mono overflow-x-auto leading-relaxed">
+                  <pre className="rounded-xl bg-[#14110f] text-white/90 p-3 text-[11px] font-mono overflow-x-auto leading-relaxed">
                     {ENV_SNIPPET}
                   </pre>
                   <button
@@ -167,10 +167,10 @@ export function AdminLogin() {
                 </div>
               </div>
 
-              <ol className="text-xs text-[#6e6e73] space-y-1.5 list-decimal list-inside">
+              <ol className="text-xs text-[#6b635b] space-y-1.5 list-decimal list-inside">
                 <li>Create a Firebase project &amp; Web App at console.firebase.google.com</li>
                 <li>Enable Authentication (Email/Password and/or Google)</li>
-                <li>Enable Cloud Firestore &amp; paste rules from <code className="text-[#1d1d1f]">firestore.rules</code></li>
+                <li>Enable Cloud Firestore &amp; paste rules from <code className="text-[#14110f]">firestore.rules</code></li>
               </ol>
             </div>
           ) : (
@@ -179,23 +179,24 @@ export function AdminLogin() {
                 <div>
                   <label
                     htmlFor="admin-email"
-                    className="block text-xs font-medium text-[#6e6e73] mb-1"
+                    className="block text-xs font-medium text-[#6b635b] mb-1"
                   >
                     Admin Email
                   </label>
                   <div className="relative">
                     <Mail
-                      className="w-4 h-4 text-[#86868b] absolute left-3.5 top-1/2 -translate-y-1/2"
+                      className="w-4 h-4 text-[#9a9189] absolute left-3.5 top-1/2 -translate-y-1/2"
                       aria-hidden="true"
                     />
                     <input
                       id="admin-email"
                       type="email"
+                      autoComplete="email"
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="admin@antechdigital.com"
-                      className="w-full rounded-xl border border-[#e8e8ed] bg-[#f5f5f7] pl-10 pr-3.5 py-2.5 text-sm text-[#1d1d1f] placeholder:text-[#86868b] focus:bg-white focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/20"
+                      className="w-full rounded-xl border border-[#e8e0d4] bg-[#f3ede4] pl-10 pr-3.5 py-2.5 text-sm text-[#14110f] placeholder:text-[#9a9189] focus:bg-white focus:border-[#ee4412] focus:outline-none focus:ring-2 focus:ring-[#ee4412]/20"
                     />
                   </div>
                 </div>
@@ -203,23 +204,24 @@ export function AdminLogin() {
                 <div>
                   <label
                     htmlFor="admin-password"
-                    className="block text-xs font-medium text-[#6e6e73] mb-1"
+                    className="block text-xs font-medium text-[#6b635b] mb-1"
                   >
                     Password
                   </label>
                   <div className="relative">
                     <Lock
-                      className="w-4 h-4 text-[#86868b] absolute left-3.5 top-1/2 -translate-y-1/2"
+                      className="w-4 h-4 text-[#9a9189] absolute left-3.5 top-1/2 -translate-y-1/2"
                       aria-hidden="true"
                     />
                     <input
                       id="admin-password"
                       type="password"
+                      autoComplete="current-password"
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="••••••••"
-                      className="w-full rounded-xl border border-[#e8e8ed] bg-[#f5f5f7] pl-10 pr-3.5 py-2.5 text-sm text-[#1d1d1f] placeholder:text-[#86868b] focus:bg-white focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/20"
+                      className="w-full rounded-xl border border-[#e8e0d4] bg-[#f3ede4] pl-10 pr-3.5 py-2.5 text-sm text-[#14110f] placeholder:text-[#9a9189] focus:bg-white focus:border-[#ee4412] focus:outline-none focus:ring-2 focus:ring-[#ee4412]/20"
                     />
                   </div>
                 </div>
@@ -237,7 +239,7 @@ export function AdminLogin() {
                 <button
                   type="submit"
                   disabled={loading}
-                  className="btn-iris w-full inline-flex items-center justify-center gap-2 rounded-full py-3 px-5 text-sm font-semibold text-white disabled:opacity-60 cursor-pointer"
+                  className="bg-[#ee4412] hover:bg-[#d63a0b] transition-colors shadow-sm shadow-[#ee4412]/20 w-full inline-flex items-center justify-center gap-2 rounded-full py-3 px-5 text-sm font-semibold text-white disabled:opacity-60 cursor-pointer"
                 >
                   {loading ? (
                     <>
@@ -251,18 +253,18 @@ export function AdminLogin() {
               </form>
 
               <div className="relative flex items-center justify-center">
-                <span className="w-full border-t border-[#e8e8ed]" />
-                <span className="bg-white px-3 text-[11px] font-medium text-[#86868b] shrink-0">
+                <span className="w-full border-t border-[#e8e0d4]" />
+                <span className="bg-white px-3 text-[11px] font-medium text-[#9a9189] shrink-0">
                   or
                 </span>
-                <span className="w-full border-t border-[#e8e8ed]" />
+                <span className="w-full border-t border-[#e8e0d4]" />
               </div>
 
               <button
                 type="button"
                 disabled={loading}
                 onClick={handleGoogleSignIn}
-                className="w-full inline-flex items-center justify-center gap-2.5 rounded-full border border-[#e8e8ed] bg-white hover:bg-[#f5f5f7] py-2.5 px-5 text-sm font-semibold text-[#1d1d1f] transition-colors disabled:opacity-60 cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-2.5 rounded-full border border-[#e8e0d4] bg-white hover:bg-[#f3ede4] py-2.5 px-5 text-sm font-semibold text-[#14110f] transition-colors disabled:opacity-60 cursor-pointer"
               >
                 <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
                   <path

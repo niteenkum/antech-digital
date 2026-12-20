@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { motion, AnimatePresence, useScroll, useSpring } from "framer-motion";
-import { Menu, X, ArrowUpRight } from "lucide-react";
+import { Menu, X, ArrowUpRight, LogIn } from "lucide-react";
 import { PROJECTS } from "@/data/antech";
 import { Logo } from "./Logo";
 
@@ -83,6 +84,10 @@ export function Navbar() {
           </nav>
 
           <div className="flex items-center gap-2">
+            <Link href="/login" className="hidden items-center gap-1.5 rounded-full border border-ink/15 bg-white/85 px-4 py-2 text-[13.5px] font-semibold text-foreground transition-colors hover:bg-white hover:border-ink/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:inline-flex">
+              <LogIn className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+              Login
+            </Link>
             <a href="#contact" className="btn-shine group hidden items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-[13.5px] font-semibold text-white transition-transform hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 sm:inline-flex">
               Start a project
               <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden="true" />
@@ -110,10 +115,16 @@ export function Navbar() {
                     <ArrowUpRight className="h-4 w-4 text-faint" aria-hidden="true" />
                   </motion.a>
                 ))}
-                <a href="#contact" onClick={() => setMobileOpen(false)} className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-full bg-brand px-5 py-3 text-sm font-semibold text-white">
-                  Start a project
-                  <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                </a>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <Link href="/login" onClick={() => setMobileOpen(false)} className="inline-flex items-center justify-center gap-1.5 rounded-full border border-ink/15 bg-white px-4 py-3 text-sm font-semibold text-foreground">
+                    <LogIn className="h-4 w-4 text-muted" aria-hidden="true" />
+                    Login
+                  </Link>
+                  <a href="#contact" onClick={() => setMobileOpen(false)} className="inline-flex items-center justify-center gap-1.5 rounded-full bg-brand px-4 py-3 text-sm font-semibold text-white">
+                    Start a project
+                    <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                  </a>
+                </div>
               </div>
             </motion.nav>
           )}

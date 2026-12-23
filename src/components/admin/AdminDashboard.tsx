@@ -85,7 +85,8 @@ service cloud.firestore {
       return request.auth != null
         && request.auth.token.email_verified == true
         && request.auth.token.email in [
-          'niteendrive@gmail.com'
+          'niteendrive@gmail.com',
+          'gancooservices@gmail.com'
         ];
     }
     match /enquiries/{docId} {

@@ -7,17 +7,41 @@ export type EnquiryStatus =
   | "won"
   | "closed";
 
+export type EnquirySource =
+  | "website"
+  | "offline"
+  | "referral"
+  | "whatsapp"
+  | "call";
+
 export interface EnquiryRecord {
   id: string;
   name: string;
+  company?: string;
   email: string;
   phone: string;
+  address?: string;
   city: string;
+  source?: EnquirySource;
   projectType: string;
   message: string;
   status: EnquiryStatus;
   notes: string;
+  followUpDate?: string;
+  convertedClientUid?: string;
   createdAt: Date | null;
+}
+
+export interface LeadPrefillTrigger {
+  nonce: number;
+  enquiryId: string;
+  name: string;
+  company: string;
+  email: string;
+  phone: string;
+  city: string;
+  projectTitle: string;
+  serviceType: string;
 }
 
 export interface FirestoreProject {
@@ -205,9 +229,161 @@ export interface InvoiceRecord {
   createdAt: Date | null;
 }
 
+export type ExpenseCategory =
+  | "payout"
+  | "hosting"
+  | "marketing"
+  | "software"
+  | "travel"
+  | "office"
+  | "other";
+
+export type ExpensePaymentMode =
+  | "UPI"
+  | "IMPS"
+  | "NEFT"
+  | "Cash"
+  | "Card"
+  | "Bank Transfer";
+
+export interface ExpenseRecord {
+  id: string;
+  title: string;
+  category: ExpenseCategory;
+  amount: number;
+  paidTo: string;
+  paidBy: string;
+  paymentMode: ExpensePaymentMode;
+  date: string; // YYYY-MM-DD
+  clientUid?: string;
+  clientName?: string;
+  projectId?: string;
+  projectTitle?: string;
+  reference?: string;
+  notes: string;
+  createdAt: Date | null;
+}
+
+export type VaultItemType = "url" | "login" | "email" | "tester" | "domain";
+
+export interface VaultRecord {
+  id: string;
+  clientUid: string; // "" for ANtech internal / company items
+  clientName: string;
+  projectId?: string;
+  projectTitle?: string;
+  type: VaultItemType;
+  label: string;
+  url: string;
+  username: string;
+  secret: string;
+  testers: string; // newline/comma separated tester emails
+  provider: string;
+  expiryDate: string; // YYYY-MM-DD
+  renewalCost?: number;
+  notes: string;
+  createdAt: Date | null;
+}
+
+export type ProductCategory = "SaaS" | "Mobile App" | "Web App" | "Internal Tool";
+export type ProductStatus = "active" | "beta" | "paused";
+
+export interface ProductRecord {
+  id: string;
+  name: string;
+  tagline: string;
+  category: ProductCategory;
+  status: ProductStatus;
+  liveUrl: string;
+  defaultMonthlyFee: number;
+  defaultYearlyFee: number;
+  createdAt: Date | null;
+}
+
+export type ProductBillingCycle = "monthly" | "quarterly" | "yearly";
+export type ProductSubscriberStatus = "trial" | "active" | "paused" | "churned";
+
+export interface ProductPayment {
+  id: string;
+  amount: number;
+  paidAt: string; // YYYY-MM-DD
+  mode: ExpensePaymentMode;
+  periodLabel: string; // e.g. "Dec 2026"
+  note: string;
+}
+
+export interface ProductSubscriber {
+  id: string;
+  productId: string;
+  businessName: string;
+  ownerName: string;
+  phone: string;
+  email: string;
+  city: string;
+  address: string;
+  planName: string;
+  billingCycle: ProductBillingCycle;
+  fee: number;
+  status: ProductSubscriberStatus;
+  startDate: string; // YYYY-MM-DD
+  nextRenewalDate: string; // YYYY-MM-DD
+  notes: string;
+  payments: ProductPayment[];
+  createdAt: Date | null;
+}
+
+export type ProductPlatform = "web" | "mobile" | "both";
+export type ProductIssueType = "bug" | "feature" | "improvement" | "ui";
+export type ProductIssueStatus =
+  | "reported"
+  | "todo"
+  | "in-progress"
+  | "retest"
+  | "done";
+
+export interface ProductIssue {
+  id: string;
+  productId: string;
+  title: string;
+  description: string;
+  type: ProductIssueType;
+  platform: ProductPlatform;
+  priority: TaskPriority;
+  status: ProductIssueStatus;
+  module: string;
+  reportedBy: string;
+  subscriberName: string;
+  screenshotKey?: string;
+  screenshotName?: string;
+  linkedTestCaseId?: string;
+  createdAt: Date | null;
+  updatedAt: Date | null;
+}
+
+export type ProductTestStatus = "pending" | "pass" | "fail" | "blocked";
+
+export interface ProductTestCase {
+  id: string;
+  productId: string;
+  module: string;
+  title: string;
+  steps: string;
+  expectedResult: string;
+  actualResult: string;
+  platform: ProductPlatform;
+  status: ProductTestStatus;
+  testedBy: string;
+  lastTestedAt: string; // YYYY-MM-DD
+  linkedIssueId?: string;
+  createdAt: Date | null;
+}
+
 export type AdminTab =
   | "overview"
   | "enquiries"
   | "clients"
+  | "products"
+  | "expenses"
+  | "vault"
   | "projects"
   | "settings";

@@ -129,5 +129,30 @@ service cloud.firestore {
       );
       allow create, update, delete: if isAdmin();
     }
+
+    // Company expenses tracker (admin-only)
+    match /expenses/{expenseId} {
+      allow read, create, update, delete: if isAdmin();
+    }
+
+    // Credentials, URLs, Zoho mails, Play Store testers & domain expiries (strictly admin-only)
+    match /vaultItems/{itemId} {
+      allow read, create, update, delete: if isAdmin();
+    }
+
+    // Own SaaS Products Hub: products, lightweight subscribers (no login creds),
+    // product bugs/features board, and QA test cases (strictly admin-only for now)
+    match /products/{productId} {
+      allow read, create, update, delete: if isAdmin();
+    }
+    match /productSubscribers/{subId} {
+      allow read, create, update, delete: if isAdmin();
+    }
+    match /productIssues/{issueId} {
+      allow read, create, update, delete: if isAdmin();
+    }
+    match /productTestCases/{caseId} {
+      allow read, create, update, delete: if isAdmin();
+    }
   }
 }

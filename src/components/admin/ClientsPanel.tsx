@@ -50,6 +50,7 @@ import { ProjectFilesPanel } from "@/components/shared/ProjectFilesPanel";
 import { ProjectChatPanel } from "@/components/shared/ProjectChatPanel";
 import { ClientLogoAvatar } from "@/components/shared/ClientLogoAvatar";
 import { BillingPanel } from "./BillingPanel";
+import { VaultPanel } from "./VaultPanel";
 import {
   auth,
   db,
@@ -62,6 +63,8 @@ import type {
   ClientProject,
   ClientProjectStatus,
   ClientMilestone,
+  LeadPrefillTrigger,
+  VaultRecord,
 } from "@/types/admin";
 
 const SERVICE_OPTIONS = [
@@ -189,10 +192,15 @@ export function ClientsPanel({
   selectedClientId: controlledClientId,
   onSelectClient,
   newClientTrigger = 0,
+  prefillClientTrigger = null,
   listResetNonce = 0,
   unreadByProject = {},
   unreadByClient = {},
   openChatTrigger,
+  openViewTrigger,
+  vaultItems = [],
+  vaultPermError = false,
+  onOpenSettings,
   onViewStateChange,
 }: {
   clients: ClientRecord[];
@@ -200,14 +208,24 @@ export function ClientsPanel({
   selectedClientId?: string | null;
   onSelectClient?: (uid: string | null) => void;
   newClientTrigger?: number;
+  prefillClientTrigger?: LeadPrefillTrigger | null;
   listResetNonce?: number;
   unreadByProject?: Record<string, number>;
   unreadByClient?: Record<string, number>;
   openChatTrigger?: { nonce: number; clientUid: string; projectId: string } | null;
+  openViewTrigger?: {
+    nonce: number;
+    clientUid: string;
+    projectId?: string;
+    view: "board" | "files" | "chat" | "billing" | "vault" | "details";
+  } | null;
+  vaultItems?: VaultRecord[];
+  vaultPermError?: boolean;
+  onOpenSettings?: () => void;
   onViewStateChange?: (state: {
     clientUid: string | null;
     projectId: string | null;
-    view: "board" | "files" | "chat" | "billing" | "details";
+    view: "board" | "files" | "chat" | "billing" | "vault" | "details";
   }) => void;
 }) {
   const [internalClientId, setInternalClientId] = useState<string | null>(null);
@@ -224,7 +242,7 @@ export function ClientsPanel({
     null
   );
   const [projectView, setProjectView] = useState<
-    "board" | "files" | "chat" | "billing" | "details"
+    "board" | "files" | "chat" | "billing" | "vault" | "details"
   >("details");
   const [logoError, setLogoError] = useState("");
   const [taskCreateTrigger, setTaskCreateTrigger] = useState(0);
@@ -233,6 +251,10 @@ export function ClientsPanel({
   const [clientModalOpen, setClientModalOpen] = useState(false);
   const [lastNewClientTrigger, setLastNewClientTrigger] =
     useState(newClientTrigger);
+  const [lastPrefillNonce, setLastPrefillNonce] = useState(
+    prefillClientTrigger?.nonce ?? 0
+  );
+  const [sourceEnquiryId, setSourceEnquiryId] = useState<string | null>(null);
   const [cName, setCName] = useState("");
   const [cCompany, setCCompany] = useState("");
   const [cEmail, setCEmail] = useState("");
@@ -267,6 +289,7 @@ export function ClientsPanel({
   if (newClientTrigger !== lastNewClientTrigger) {
     setLastNewClientTrigger(newClientTrigger);
     if (newClientTrigger > 0) {
+      setSourceEnquiryId(null);
       setCName("");
       setCCompany("");
       setCEmail("");
@@ -278,6 +301,29 @@ export function ClientsPanel({
       setClientError("");
       setClientModalOpen(true);
     }
+  }
+
+  // Open Create Client drawer pre-filled from a converted Lead
+  if (
+    prefillClientTrigger &&
+    prefillClientTrigger.nonce !== lastPrefillNonce
+  ) {
+    setLastPrefillNonce(prefillClientTrigger.nonce);
+    setSourceEnquiryId(prefillClientTrigger.enquiryId);
+    setCName(prefillClientTrigger.name);
+    setCCompany(prefillClientTrigger.company);
+    setCEmail(prefillClientTrigger.email);
+    setCPhone(prefillClientTrigger.phone);
+    setCCity(prefillClientTrigger.city);
+    setShowPass(true);
+    setFirstProjTitle(prefillClientTrigger.projectTitle);
+    setFirstProjService(
+      SERVICE_OPTIONS.includes(prefillClientTrigger.serviceType)
+        ? prefillClientTrigger.serviceType
+        : SERVICE_OPTIONS[0]
+    );
+    setClientError("");
+    setClientModalOpen(true);
   }
 
   // Reset to listing when parent clicks Clients in sidebar or breadcrumb
@@ -302,7 +348,27 @@ export function ClientsPanel({
     setProjectView("chat");
   }
 
-  const switchView = (next: "board" | "files" | "chat" | "billing" | "details") => {
+  // Jump straight to a client's Board / Billing / Chat view from Overview Dashboard
+  const [lastViewNonce, setLastViewNonce] = useState(
+    openViewTrigger?.nonce ?? 0
+  );
+  if (openViewTrigger && openViewTrigger.nonce !== lastViewNonce) {
+    setLastViewNonce(openViewTrigger.nonce);
+    if (openViewTrigger.projectId) {
+      setSelectedProjectId(openViewTrigger.projectId);
+    }
+    if (openViewTrigger.view === "board") {
+      setPanelMode("board");
+      setProjectView("board");
+    } else {
+      setPanelMode("details");
+      setProjectView(openViewTrigger.view);
+    }
+  }
+
+  const switchView = (
+    next: "board" | "files" | "chat" | "billing" | "vault" | "details"
+  ) => {
     setProjectView(next);
     const activeCli = selectedClientId
       ? clients.find((c) => c.uid === selectedClientId) ?? null
@@ -392,6 +458,7 @@ export function ClientsPanel({
   }
 
   function openNewClientModal() {
+    setSourceEnquiryId(null);
     setCName("");
     setCCompany("");
     setCEmail("");
@@ -428,6 +495,18 @@ export function ClientsPanel({
         status: "active" as ClientStatus,
         createdAt: serverTimestamp(),
       });
+
+      if (sourceEnquiryId) {
+        try {
+          await updateDoc(doc(db, "enquiries", sourceEnquiryId), {
+            status: "won",
+            convertedClientUid: uid,
+          });
+        } catch {
+          // Non-blocking: client creation already succeeded
+        }
+        setSourceEnquiryId(null);
+      }
 
       if (firstProjTitle.trim()) {
         const defaultMilestones: ClientMilestone[] = [
@@ -1059,6 +1138,19 @@ export function ClientsPanel({
               label: "Invoices",
               icon: Receipt,
             },
+            {
+              id: "vault" as const,
+              label: "Credentials",
+              icon: KeyRound,
+              meta:
+                vaultItems.filter((v) => v.clientUid === activeClient.uid)
+                  .length > 0
+                  ? String(
+                      vaultItems.filter((v) => v.clientUid === activeClient.uid)
+                        .length
+                    )
+                  : undefined,
+            },
           ];
 
           return (
@@ -1526,6 +1618,24 @@ export function ClientsPanel({
                                 project={activeProject}
                               />
                             </motion.div>
+                          ) : activeDetailTab === "vault" ? (
+                            <motion.div
+                              key={`detail-vault-${activeClient.uid}`}
+                              initial={{ opacity: 0, y: 6 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: -4 }}
+                              transition={{ duration: 0.18 }}
+                            >
+                              <VaultPanel
+                                items={vaultItems}
+                                clients={clients}
+                                clientProjects={clientProjects}
+                                scopedClient={activeClient}
+                                scopedProject={activeProject}
+                                permissionError={vaultPermError}
+                                onOpenSettings={onOpenSettings}
+                              />
+                            </motion.div>
                           ) : activeDetailTab === "chat" ? (
                             <motion.div
                               key={`detail-chat-${activeProject.id}`}
@@ -1785,15 +1895,32 @@ export function ClientsPanel({
       {/* Drawer 1: Create New Client + Login Credentials */}
       <SideDrawer
         open={clientModalOpen}
-        onClose={() => setClientModalOpen(false)}
-        title="Create Client & Login Credentials"
+        onClose={() => {
+          setClientModalOpen(false);
+          setSourceEnquiryId(null);
+        }}
+        title={
+          sourceEnquiryId
+            ? "Convert Lead to Client"
+            : "Create Client & Login Credentials"
+        }
         subtitle="Provisions a live client portal login without signing you out."
+        badge={
+          sourceEnquiryId ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
+              <CheckCircle2 className="w-3 h-3" /> Converting from Leads CRM
+            </span>
+          ) : undefined
+        }
         widthClass="max-w-lg"
         footer={
           <div className="flex items-center justify-end gap-2.5">
             <button
               type="button"
-              onClick={() => setClientModalOpen(false)}
+              onClick={() => {
+                setClientModalOpen(false);
+                setSourceEnquiryId(null);
+              }}
               className="rounded-full border border-[#e8e0d4] bg-white hover:bg-[#f3ede4] px-5 py-2.5 text-xs font-semibold text-[#6b635b] hover:text-[#14110f] transition-colors cursor-pointer"
             >
               Cancel

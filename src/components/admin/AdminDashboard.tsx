@@ -23,8 +23,10 @@ import {
   CheckCircle2,
   Copy,
   Check,
-  Sparkles,
   MessageSquare,
+  Wallet,
+  KeyRound,
+  Package,
 } from "lucide-react";
 import { auth, db, firebaseConfig } from "@/lib/firebase";
 import {
@@ -36,16 +38,45 @@ import type {
   AdminTab,
   EnquiryRecord,
   EnquiryStatus,
+  EnquirySource,
+  LeadPrefillTrigger,
   FirestoreProject,
   ClientRecord,
   ClientStatus,
   ClientProject,
   ClientProjectStatus,
   ClientMilestone,
+  ExpenseCategory,
+  ExpensePaymentMode,
+  ExpenseRecord,
+  InvoiceRecord,
+  InvoiceStatus,
+  ProjectTask,
+  TaskPriority,
+  TaskStatus,
+  TaskTag,
+  VaultItemType,
+  VaultRecord,
+  ProductCategory,
+  ProductStatus,
+  ProductRecord,
+  ProductBillingCycle,
+  ProductSubscriberStatus,
+  ProductSubscriber,
+  ProductPlatform,
+  ProductIssueType,
+  ProductIssueStatus,
+  ProductIssue,
+  ProductTestStatus,
+  ProductTestCase,
 } from "@/types/admin";
 import { EnquiriesPanel } from "./EnquiriesPanel";
 import { ClientsPanel } from "./ClientsPanel";
 import { ProjectsPanel } from "./ProjectsPanel";
+import { ExpensesPanel } from "./ExpensesPanel";
+import { VaultPanel } from "./VaultPanel";
+import { ProductsPanel } from "./ProductsPanel";
+import { OverviewDashboard } from "./OverviewDashboard";
 
 const RULES_SNIPPET = `rules_version = '2';
 service cloud.firestore {
@@ -153,6 +184,24 @@ service cloud.firestore {
       );
       allow create, update, delete: if isAdmin();
     }
+    match /expenses/{expenseId} {
+      allow read, create, update, delete: if isAdmin();
+    }
+    match /vaultItems/{itemId} {
+      allow read, create, update, delete: if isAdmin();
+    }
+    match /products/{productId} {
+      allow read, create, update, delete: if isAdmin();
+    }
+    match /productSubscribers/{subId} {
+      allow read, create, update, delete: if isAdmin();
+    }
+    match /productIssues/{issueId} {
+      allow read, create, update, delete: if isAdmin();
+    }
+    match /productTestCases/{caseId} {
+      allow read, create, update, delete: if isAdmin();
+    }
   }
 }`;
 
@@ -164,10 +213,24 @@ export function AdminDashboard({ user }: { user: User }) {
   );
   const [newClientTrigger, setNewClientTrigger] = useState(0);
   const [listResetNonce, setListResetNonce] = useState(0);
+  const [prefillClientTrigger, setPrefillClientTrigger] =
+    useState<LeadPrefillTrigger | null>(null);
+  const [addExpenseTrigger, setAddExpenseTrigger] = useState(0);
   const [enquiries, setEnquiries] = useState<EnquiryRecord[]>([]);
   const [clients, setClients] = useState<ClientRecord[]>([]);
   const [clientProjects, setClientProjects] = useState<ClientProject[]>([]);
   const [projects, setProjects] = useState<FirestoreProject[]>([]);
+  const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
+  const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
+  const [expensesPermError, setExpensesPermError] = useState(false);
+  const [vaultItems, setVaultItems] = useState<VaultRecord[]>([]);
+  const [vaultPermError, setVaultPermError] = useState(false);
+  const [productsList, setProductsList] = useState<ProductRecord[]>([]);
+  const [productSubs, setProductSubs] = useState<ProductSubscriber[]>([]);
+  const [productIssues, setProductIssues] = useState<ProductIssue[]>([]);
+  const [productTestCases, setProductTestCases] = useState<ProductTestCase[]>([]);
+  const [productsPermError, setProductsPermError] = useState(false);
+  const [tasks, setTasks] = useState<ProjectTask[]>([]);
   const [copiedRules, setCopiedRules] = useState(false);
 
   // Real-time chat unread tracking & toast notification
@@ -191,12 +254,18 @@ export function AdminDashboard({ user }: { user: User }) {
     clientUid: string;
     projectId: string;
   } | null>(null);
+  const [openViewTrigger, setOpenViewTrigger] = useState<{
+    nonce: number;
+    clientUid: string;
+    projectId?: string;
+    view: "board" | "files" | "chat" | "billing" | "details";
+  } | null>(null);
   const msgListenerReadyRef = useRef(false);
   const activeTabRef = useRef<AdminTab>("overview");
   const activeClientViewRef = useRef<{
     clientUid: string | null;
     projectId: string | null;
-    view: "board" | "files" | "chat" | "billing" | "details";
+    view: "board" | "files" | "chat" | "billing" | "vault" | "details";
   }>({ clientUid: null, projectId: null, view: "board" });
 
   useEffect(() => {
@@ -219,16 +288,31 @@ export function AdminDashboard({ user }: { user: User }) {
       const rows: EnquiryRecord[] = snap.docs.map((d) => {
         const data = d.data();
         const ts = data.createdAt as Timestamp | undefined;
+        const rawSource = String(data.source ?? "website");
+        const source: EnquirySource =
+          rawSource === "offline" ||
+          rawSource === "referral" ||
+          rawSource === "whatsapp" ||
+          rawSource === "call"
+            ? rawSource
+            : "website";
         return {
           id: d.id,
           name: String(data.name ?? ""),
+          company: data.company ? String(data.company) : "",
           email: String(data.email ?? ""),
           phone: String(data.phone ?? ""),
+          address: data.address ? String(data.address) : "",
           city: String(data.city ?? ""),
+          source,
           projectType: String(data.projectType ?? "Web Development"),
           message: String(data.message ?? ""),
           status: (data.status as EnquiryStatus) || "new",
           notes: String(data.notes ?? ""),
+          followUpDate: data.followUpDate ? String(data.followUpDate) : "",
+          convertedClientUid: data.convertedClientUid
+            ? String(data.convertedClientUid)
+            : undefined,
           createdAt: ts?.toDate ? ts.toDate() : null,
         };
       });
@@ -378,12 +462,377 @@ export function AdminDashboard({ user }: { user: User }) {
       setChatMsgIndex(nextIndex);
     });
 
+    const invoicesQ = query(collection(db, "invoices"));
+    const unsubInvoices = onSnapshot(
+      invoicesQ,
+      (snap) => {
+        const rows: InvoiceRecord[] = snap.docs.map((d) => {
+          const data = d.data();
+          const ts = data.createdAt as Timestamp | undefined;
+          return {
+            id: d.id,
+            clientUid: String(data.clientUid ?? ""),
+            projectId: String(data.projectId ?? ""),
+            projectTitle: String(data.projectTitle ?? ""),
+            invoiceNo: String(data.invoiceNo ?? ""),
+            issueDate: String(data.issueDate ?? ""),
+            dueDate: String(data.dueDate ?? ""),
+            currency: (data.currency === "USD" ? "USD" : "INR") as "INR" | "USD",
+            status: (data.status as InvoiceStatus) || "due",
+            proprietorName: String(data.proprietorName ?? ""),
+            fromCompany: String(data.fromCompany ?? ""),
+            fromServices: String(data.fromServices ?? ""),
+            fromLocation: String(data.fromLocation ?? ""),
+            beneficiaryName: String(data.beneficiaryName ?? ""),
+            acceptedModes: String(data.acceptedModes ?? ""),
+            billedToName: String(data.billedToName ?? ""),
+            billedToBrand: String(data.billedToBrand ?? ""),
+            billedToAddress: String(data.billedToAddress ?? ""),
+            billedToPhone: String(data.billedToPhone ?? ""),
+            billedToEmail: String(data.billedToEmail ?? ""),
+            items: Array.isArray(data.items) ? data.items : [],
+            subtotal: Number(data.subtotal ?? 0),
+            discount: Number(data.discount ?? 0),
+            taxPercent: Number(data.taxPercent ?? 0),
+            taxAmount: Number(data.taxAmount ?? 0),
+            total: Number(data.total ?? 0),
+            notes: String(data.notes ?? ""),
+            receipts: Array.isArray(data.receipts) ? data.receipts : [],
+            amountPaid: Number(data.amountPaid ?? 0),
+            createdAt: ts?.toDate ? ts.toDate() : null,
+          };
+        });
+        setInvoices(rows);
+      },
+      () => {
+        // Keep dashboard resilient if rules not published
+      }
+    );
+
+    const expensesQ = query(
+      collection(db, "expenses"),
+      orderBy("date", "desc")
+    );
+    const unsubExpenses = onSnapshot(
+      expensesQ,
+      (snap) => {
+        setExpensesPermError(false);
+        const rows: ExpenseRecord[] = snap.docs.map((d) => {
+          const data = d.data();
+          const ts = data.createdAt as Timestamp | undefined;
+          const rawCat = String(data.category ?? "other");
+          const category: ExpenseCategory =
+            rawCat === "payout" ||
+            rawCat === "hosting" ||
+            rawCat === "marketing" ||
+            rawCat === "software" ||
+            rawCat === "travel" ||
+            rawCat === "office"
+              ? rawCat
+              : "other";
+          const rawMode = String(data.paymentMode ?? "UPI");
+          const paymentMode: ExpensePaymentMode =
+            rawMode === "IMPS" ||
+            rawMode === "NEFT" ||
+            rawMode === "Cash" ||
+            rawMode === "Card" ||
+            rawMode === "Bank Transfer"
+              ? rawMode
+              : "UPI";
+          return {
+            id: d.id,
+            title: String(data.title ?? ""),
+            category,
+            amount: Number(data.amount ?? 0),
+            paidTo: String(data.paidTo ?? ""),
+            paidBy: String(data.paidBy ?? ""),
+            paymentMode,
+            date: String(data.date ?? ""),
+            clientUid: data.clientUid ? String(data.clientUid) : undefined,
+            clientName: data.clientName ? String(data.clientName) : undefined,
+            projectId: data.projectId ? String(data.projectId) : undefined,
+            projectTitle: data.projectTitle ? String(data.projectTitle) : undefined,
+            reference: data.reference ? String(data.reference) : undefined,
+            notes: String(data.notes ?? ""),
+            createdAt: ts?.toDate ? ts.toDate() : null,
+          };
+        });
+        setExpenses(rows);
+      },
+      (err) => {
+        if (err.code === "permission-denied") {
+          setExpensesPermError(true);
+        }
+      }
+    );
+
+    const tasksQ = query(collection(db, "projectTasks"));
+    const unsubTasks = onSnapshot(
+      tasksQ,
+      (snap) => {
+        const rows: ProjectTask[] = snap.docs.map((d) => {
+          const data = d.data();
+          const ts = data.createdAt as Timestamp | undefined;
+          const upd = data.updatedAt as Timestamp | undefined;
+          return {
+            id: d.id,
+            projectId: String(data.projectId ?? ""),
+            clientUid: String(data.clientUid ?? ""),
+            title: String(data.title ?? ""),
+            description: String(data.description ?? ""),
+            status: (data.status as TaskStatus) || "todo",
+            priority: (data.priority as TaskPriority) || "medium",
+            tag: (data.tag as TaskTag) || "General",
+            createdByRole: data.createdByRole === "client" ? "client" : "admin",
+            createdByName: String(data.createdByName ?? ""),
+            createdByUid: String(data.createdByUid ?? ""),
+            createdAt: ts?.toDate ? ts.toDate() : null,
+            updatedAt: upd?.toDate ? upd.toDate() : null,
+          };
+        });
+        setTasks(rows);
+      },
+      () => {
+        // Keep dashboard resilient if rules not published
+      }
+    );
+
+    const vaultQ = query(collection(db, "vaultItems"));
+    const unsubVault = onSnapshot(
+      vaultQ,
+      (snap) => {
+        setVaultPermError(false);
+        const rows: VaultRecord[] = snap.docs.map((d) => {
+          const data = d.data();
+          const ts = data.createdAt as Timestamp | undefined;
+          const rawType = String(data.type ?? "url");
+          const type: VaultItemType =
+            rawType === "login" ||
+            rawType === "email" ||
+            rawType === "tester" ||
+            rawType === "domain"
+              ? rawType
+              : "url";
+          return {
+            id: d.id,
+            clientUid: String(data.clientUid ?? ""),
+            clientName: String(data.clientName ?? "ANtech Digital (Internal)"),
+            projectId: data.projectId ? String(data.projectId) : undefined,
+            projectTitle: data.projectTitle
+              ? String(data.projectTitle)
+              : undefined,
+            type,
+            label: String(data.label ?? ""),
+            url: String(data.url ?? ""),
+            username: String(data.username ?? ""),
+            secret: String(data.secret ?? ""),
+            testers: String(data.testers ?? ""),
+            provider: String(data.provider ?? ""),
+            expiryDate: String(data.expiryDate ?? ""),
+            renewalCost:
+              typeof data.renewalCost === "number" ? data.renewalCost : 0,
+            notes: String(data.notes ?? ""),
+            createdAt: ts?.toDate ? ts.toDate() : null,
+          };
+        });
+        setVaultItems(rows);
+      },
+      (err) => {
+        if (err.code === "permission-denied") {
+          setVaultPermError(true);
+        }
+      }
+    );
+
+    const unsubProductsList = onSnapshot(
+      query(collection(db, "products")),
+      (snap) => {
+        setProductsPermError(false);
+        const rows: ProductRecord[] = snap.docs.map((d) => {
+          const data = d.data();
+          const ts = data.createdAt as Timestamp | undefined;
+          const rawCat = String(data.category ?? "SaaS");
+          const category: ProductCategory =
+            rawCat === "Web App" ||
+            rawCat === "Mobile App" ||
+            rawCat === "Internal Tool"
+              ? rawCat
+              : "SaaS";
+          const rawSt = String(data.status ?? "active");
+          const status: ProductStatus =
+            rawSt === "beta" || rawSt === "paused" ? rawSt : "active";
+          return {
+            id: d.id,
+            name: String(data.name ?? ""),
+            tagline: String(data.tagline ?? ""),
+            category,
+            status,
+            liveUrl: String(data.liveUrl ?? ""),
+            defaultMonthlyFee: Number(data.defaultMonthlyFee ?? 0),
+            defaultYearlyFee: Number(data.defaultYearlyFee ?? 0),
+            createdAt: ts?.toDate ? ts.toDate() : null,
+          };
+        });
+        setProductsList(rows);
+      },
+      (err) => {
+        if (err.code === "permission-denied") setProductsPermError(true);
+      }
+    );
+
+    const unsubProductSubs = onSnapshot(
+      query(collection(db, "productSubscribers")),
+      (snap) => {
+        const rows: ProductSubscriber[] = snap.docs.map((d) => {
+          const data = d.data();
+          const ts = data.createdAt as Timestamp | undefined;
+          const rawCycle = String(data.billingCycle ?? "monthly");
+          const billingCycle: ProductBillingCycle =
+            rawCycle === "quarterly" || rawCycle === "yearly"
+              ? rawCycle
+              : "monthly";
+          const rawSt = String(data.status ?? "active");
+          const status: ProductSubscriberStatus =
+            rawSt === "trial" || rawSt === "paused" || rawSt === "churned"
+              ? rawSt
+              : "active";
+          return {
+            id: d.id,
+            productId: String(data.productId ?? ""),
+            businessName: String(data.businessName ?? ""),
+            ownerName: String(data.ownerName ?? ""),
+            phone: String(data.phone ?? ""),
+            email: String(data.email ?? ""),
+            city: String(data.city ?? ""),
+            address: String(data.address ?? ""),
+            planName: String(data.planName ?? "Standard"),
+            billingCycle,
+            fee: Number(data.fee ?? 0),
+            status,
+            startDate: String(data.startDate ?? ""),
+            nextRenewalDate: String(data.nextRenewalDate ?? ""),
+            notes: String(data.notes ?? ""),
+            payments: Array.isArray(data.payments) ? data.payments : [],
+            createdAt: ts?.toDate ? ts.toDate() : null,
+          };
+        });
+        setProductSubs(rows);
+      },
+      () => {
+        // handled via products permission banner
+      }
+    );
+
+    const unsubProductIssues = onSnapshot(
+      query(collection(db, "productIssues")),
+      (snap) => {
+        const rows: ProductIssue[] = snap.docs.map((d) => {
+          const data = d.data();
+          const ts = data.createdAt as Timestamp | undefined;
+          const upd = data.updatedAt as Timestamp | undefined;
+          const rawPl = String(data.platform ?? "web");
+          const platform: ProductPlatform =
+            rawPl === "mobile" || rawPl === "both" ? rawPl : "web";
+          const rawType = String(data.type ?? "bug");
+          const type: ProductIssueType =
+            rawType === "feature" ||
+            rawType === "improvement" ||
+            rawType === "ui"
+              ? rawType
+              : "bug";
+          const rawSt = String(data.status ?? "reported");
+          const status: ProductIssueStatus =
+            rawSt === "todo" ||
+            rawSt === "in-progress" ||
+            rawSt === "retest" ||
+            rawSt === "done"
+              ? rawSt
+              : "reported";
+          return {
+            id: d.id,
+            productId: String(data.productId ?? ""),
+            title: String(data.title ?? ""),
+            description: String(data.description ?? ""),
+            type,
+            platform,
+            priority: (data.priority as TaskPriority) || "medium",
+            status,
+            module: String(data.module ?? ""),
+            reportedBy: String(data.reportedBy ?? ""),
+            subscriberName: String(data.subscriberName ?? ""),
+            screenshotKey: data.screenshotKey
+              ? String(data.screenshotKey)
+              : undefined,
+            screenshotName: data.screenshotName
+              ? String(data.screenshotName)
+              : undefined,
+            linkedTestCaseId: data.linkedTestCaseId
+              ? String(data.linkedTestCaseId)
+              : undefined,
+            createdAt: ts?.toDate ? ts.toDate() : null,
+            updatedAt: upd?.toDate ? upd.toDate() : null,
+          };
+        });
+        setProductIssues(rows);
+      },
+      () => {
+        // handled via products permission banner
+      }
+    );
+
+    const unsubProductCases = onSnapshot(
+      query(collection(db, "productTestCases")),
+      (snap) => {
+        const rows: ProductTestCase[] = snap.docs.map((d) => {
+          const data = d.data();
+          const ts = data.createdAt as Timestamp | undefined;
+          const rawPl = String(data.platform ?? "web");
+          const platform: ProductPlatform =
+            rawPl === "mobile" || rawPl === "both" ? rawPl : "web";
+          const rawSt = String(data.status ?? "pending");
+          const status: ProductTestStatus =
+            rawSt === "pass" || rawSt === "fail" || rawSt === "blocked"
+              ? rawSt
+              : "pending";
+          return {
+            id: d.id,
+            productId: String(data.productId ?? ""),
+            module: String(data.module ?? "General"),
+            title: String(data.title ?? ""),
+            steps: String(data.steps ?? ""),
+            expectedResult: String(data.expectedResult ?? ""),
+            actualResult: String(data.actualResult ?? ""),
+            platform,
+            status,
+            testedBy: String(data.testedBy ?? ""),
+            lastTestedAt: String(data.lastTestedAt ?? ""),
+            linkedIssueId: data.linkedIssueId
+              ? String(data.linkedIssueId)
+              : undefined,
+            createdAt: ts?.toDate ? ts.toDate() : null,
+          };
+        });
+        setProductTestCases(rows);
+      },
+      () => {
+        // handled via products permission banner
+      }
+    );
+
     return () => {
       unsubEnquiries();
       unsubProjects();
       unsubClients();
       unsubClientProjects();
       unsubMessages();
+      unsubInvoices();
+      unsubExpenses();
+      unsubTasks();
+      unsubVault();
+      unsubProductsList();
+      unsubProductSubs();
+      unsubProductIssues();
+      unsubProductCases();
     };
   }, []);
 
@@ -429,6 +878,60 @@ export function AdminDashboard({ user }: { user: User }) {
     if (closeMobile) setSidebarOpen(false);
   }
 
+  function openAddExpenseDrawer() {
+    setActiveTab("expenses");
+    setAddExpenseTrigger((n) => n + 1);
+  }
+
+  function handleOpenClientView(
+    clientUid: string,
+    view: "board" | "billing" | "chat",
+    projectId?: string
+  ) {
+    setSelectedClientUid(clientUid);
+    setActiveTab("clients");
+    setOpenViewTrigger({
+      nonce: Date.now(),
+      clientUid,
+      projectId,
+      view,
+    });
+    activeClientViewRef.current = {
+      clientUid,
+      projectId: projectId ?? null,
+      view,
+    };
+  }
+
+  function handleConvertLeadToClient(lead: EnquiryRecord) {
+    const allowedServices = [
+      "Web Development",
+      "App Development",
+      "AI Automation",
+      "WordPress Development",
+    ];
+    const matchedService = allowedServices.includes(lead.projectType)
+      ? lead.projectType
+      : "Web Development";
+    const companyName = lead.company?.trim() || "";
+    const projectTitle = companyName
+      ? `${companyName} — ${lead.projectType}`
+      : lead.projectType;
+
+    setPrefillClientTrigger({
+      nonce: Date.now(),
+      enquiryId: lead.id,
+      name: lead.name,
+      company: companyName,
+      email: lead.email,
+      phone: lead.phone,
+      city: lead.city,
+      projectTitle,
+      serviceType: matchedService,
+    });
+    setActiveTab("clients");
+  }
+
   const NAV_ITEMS: {
     id: AdminTab;
     label: string;
@@ -455,6 +958,27 @@ export function AdminDashboard({ user }: { user: User }) {
           ? clients.length
           : undefined,
       badgeTone: totalUnreadChat > 0 ? "brand" : "muted",
+    },
+    {
+      id: "products",
+      label: "Products",
+      icon: Package,
+      badge: productsList.length > 0 ? productsList.length : undefined,
+      badgeTone: "muted",
+    },
+    {
+      id: "expenses",
+      label: "Expenses",
+      icon: Wallet,
+      badge: expenses.length > 0 ? expenses.length : undefined,
+      badgeTone: "muted",
+    },
+    {
+      id: "vault",
+      label: "Credentials",
+      icon: KeyRound,
+      badge: vaultItems.length > 0 ? vaultItems.length : undefined,
+      badgeTone: "muted",
     },
     { id: "projects", label: "Portfolio", icon: FolderKanban },
     { id: "settings", label: "Settings", icon: Settings },
@@ -662,7 +1186,9 @@ export function AdminDashboard({ user }: { user: User }) {
                   </span>
                 </>
               ) : (
-                <span>{activeTab}</span>
+                <span>
+                  {activeTab === "vault" ? "Credentials" : activeTab}
+                </span>
               )}
             </h1>
           </div>
@@ -675,151 +1201,39 @@ export function AdminDashboard({ user }: { user: User }) {
 
         <main className="p-4 sm:p-5 lg:p-6 w-full space-y-5 min-w-0">
           {activeTab === "overview" && (
-            <>
-              {/* KPI Grid */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                {[
-                  {
-                    label: "Total Enquiries",
-                    value: enquiries.length,
-                    sub: "All incoming leads",
-                  },
-                  {
-                    label: "New Unread Leads",
-                    value: newLeadsCount,
-                    sub: "Needs response",
-                    accent: true,
-                  },
-                  {
-                    label: "Active Clients",
-                    value: clients.filter((c) => c.status === "active").length,
-                    sub: `${clientProjects.length} assigned projects`,
-                  },
-                  {
-                    label: "Portfolio Items",
-                    value: projects.length,
-                    sub: "Public showcase",
-                  },
-                ].map((stat) => (
-                  <div
-                    key={stat.label}
-                    className={`rounded-3xl p-5 border ${
-                      stat.accent
-                        ? "bg-[#14110f] text-white border-[#14110f]"
-                        : "bg-white text-[#14110f] border-[#e8e0d4]"
-                    }`}
-                  >
-                    <div
-                      className={`text-xs font-medium ${
-                        stat.accent ? "text-white/70" : "text-[#6b635b]"
-                      }`}
-                    >
-                      {stat.label}
-                    </div>
-                    <div className="mt-2 text-3xl font-bold tracking-tight">
-                      {stat.value}
-                    </div>
-                    <div
-                      className={`mt-1 text-[11px] ${
-                        stat.accent ? "text-[#ff7a1a]" : "text-[#9a9189]"
-                      }`}
-                    >
-                      {stat.sub}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Recent Enquiries + Quick Actions */}
-              <div className="grid lg:grid-cols-12 gap-5">
-                <div className="lg:col-span-8 rounded-3xl bg-white border border-[#e8e0d4] p-6">
-                  <div className="flex items-center justify-between mb-4">
-                    <h2 className="text-sm font-bold text-[#14110f]">
-                      Recent Enquiries
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("enquiries")}
-                      className="text-xs font-semibold text-[#ee4412] hover:underline cursor-pointer"
-                    >
-                      View All →
-                    </button>
-                  </div>
-
-                  {enquiries.length === 0 ? (
-                    <p className="text-xs text-[#6b635b] py-6 text-center">
-                      No enquiries yet. Submit the form on your landing page to test
-                      live Firestore sync!
-                    </p>
-                  ) : (
-                    <div className="divide-y divide-[#efe9df]">
-                      {enquiries.slice(0, 5).map((item) => (
-                        <div
-                          key={item.id}
-                          className="py-3 flex items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0">
-                            <div className="text-sm font-semibold text-[#14110f] truncate">
-                              {item.name}{" "}
-                              <span className="font-normal text-xs text-[#6b635b]">
-                                • {item.projectType}
-                              </span>
-                            </div>
-                            <div className="text-xs text-[#6b635b] truncate">
-                              {item.message}
-                            </div>
-                          </div>
-                          <span className="shrink-0 rounded-full bg-[#f3ede4] border border-[#e8e0d4] px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#14110f]">
-                            {item.status}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="lg:col-span-4 rounded-3xl bg-white border border-[#e8e0d4] p-6 space-y-4">
-                  <div className="flex items-center gap-2 text-sm font-bold text-[#14110f]">
-                    <Sparkles className="w-4 h-4 text-[#ee4412]" />
-                    Quick Actions
-                  </div>
-                  <div className="space-y-2.5">
-                    <button
-                      type="button"
-                      onClick={() => openCreateClient(false)}
-                      className="w-full text-left rounded-2xl bg-[#14110f] text-white hover:bg-[#2a2420] px-4 py-3 text-xs font-semibold transition-colors cursor-pointer"
-                    >
-                      + Create Client &amp; Login Creds
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("enquiries")}
-                      className="w-full text-left rounded-2xl bg-[#f3ede4] hover:bg-[#e8e0d4] px-4 py-3 text-xs font-semibold text-[#14110f] transition-colors cursor-pointer"
-                    >
-                      Open Enquiries CRM ({enquiries.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("projects")}
-                      className="w-full text-left rounded-2xl bg-[#f3ede4] hover:bg-[#e8e0d4] px-4 py-3 text-xs font-semibold text-[#14110f] transition-colors cursor-pointer"
-                    >
-                      Manage Public Portfolio ({projects.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("settings")}
-                      className="w-full text-left rounded-2xl bg-[#f3ede4] hover:bg-[#e8e0d4] px-4 py-3 text-xs font-semibold text-[#14110f] transition-colors cursor-pointer"
-                    >
-                      View Firestore Security Rules
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </>
+            <OverviewDashboard
+              adminName={user.displayName || "Admin"}
+              enquiries={enquiries}
+              clients={clients}
+              clientProjects={clientProjects}
+              portfolioProjects={projects}
+              invoices={invoices}
+              expenses={expenses}
+              products={productsList}
+              productSubscribers={productSubs}
+              tasks={tasks}
+              unreadByClient={unreadByClient}
+              totalUnreadChat={totalUnreadChat}
+              onNavigateTab={setActiveTab}
+              onOpenNewClient={() => openCreateClient(false)}
+              onOpenAddExpense={openAddExpenseDrawer}
+              onOpenClientBoard={(uid, pid) =>
+                handleOpenClientView(uid, "board", pid)
+              }
+              onOpenClientBilling={(uid, pid) =>
+                handleOpenClientView(uid, "billing", pid)
+              }
+              onOpenClientChat={(uid, pid) =>
+                handleOpenClientView(uid, "chat", pid)
+              }
+            />
           )}
 
           {activeTab === "enquiries" && (
-            <EnquiriesPanel enquiries={enquiries} />
+            <EnquiriesPanel
+              enquiries={enquiries}
+              onConvertToClient={handleConvertLeadToClient}
+            />
           )}
 
           {activeTab === "clients" && (
@@ -829,13 +1243,54 @@ export function AdminDashboard({ user }: { user: User }) {
               selectedClientId={selectedClientUid}
               onSelectClient={setSelectedClientUid}
               newClientTrigger={newClientTrigger}
+              prefillClientTrigger={prefillClientTrigger}
               listResetNonce={listResetNonce}
               unreadByProject={unreadByProject}
               unreadByClient={unreadByClient}
               openChatTrigger={openChatTrigger}
+              openViewTrigger={openViewTrigger}
+              vaultItems={vaultItems}
+              vaultPermError={vaultPermError}
+              onOpenSettings={() => setActiveTab("settings")}
               onViewStateChange={(state) => {
                 activeClientViewRef.current = state;
               }}
+            />
+          )}
+
+          {activeTab === "products" && (
+            <ProductsPanel
+              products={productsList}
+              subscribers={productSubs}
+              issues={productIssues}
+              testCases={productTestCases}
+              vaultItems={vaultItems}
+              clients={clients}
+              clientProjects={clientProjects}
+              permissionError={productsPermError}
+              vaultPermError={vaultPermError}
+              onOpenSettings={() => setActiveTab("settings")}
+            />
+          )}
+
+          {activeTab === "expenses" && (
+            <ExpensesPanel
+              expenses={expenses}
+              clients={clients}
+              clientProjects={clientProjects}
+              permissionError={expensesPermError}
+              addExpenseTrigger={addExpenseTrigger}
+              onOpenSettings={() => setActiveTab("settings")}
+            />
+          )}
+
+          {activeTab === "vault" && (
+            <VaultPanel
+              items={vaultItems}
+              clients={clients}
+              clientProjects={clientProjects}
+              permissionError={vaultPermError}
+              onOpenSettings={() => setActiveTab("settings")}
             />
           )}
 
